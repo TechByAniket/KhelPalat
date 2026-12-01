@@ -17,6 +17,10 @@ import { TeamsPage } from '@/pages/teams/TeamsPage';
 import { TeamDashboardPage } from '@/pages/teams/TeamDashboardPage';
 import { AuctionConfigPage } from '@/pages/auction/AuctionConfigPage';
 import { LiveAuctionRoomPage } from '@/pages/auction/LiveAuctionRoomPage';
+import { AuctioneerConsolePage } from '@/pages/auction/AuctioneerConsolePage';
+import { PublicDisplayPage } from '@/pages/auction/PublicDisplayPage';
+import { AnalyticsPage } from '@/pages/analytics/AnalyticsPage';
+import { QuickWorkspaceRedirect } from '@/components/layout/QuickWorkspaceRedirect';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card, CardContent } from '@/components/ui/Card';
 
@@ -145,7 +149,7 @@ export function App() {
               path="/leagues/:leagueId/auctioneer"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Auctioneer Console" />
+                  <AuctioneerConsolePage />
                 </ProtectedRoute>
               }
             />
@@ -153,7 +157,7 @@ export function App() {
               path="/leagues/:leagueId/analytics"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Analytics & Leaderboards" />
+                  <AnalyticsPage />
                 </ProtectedRoute>
               }
             />
@@ -165,12 +169,12 @@ export function App() {
                 </ProtectedRoute>
               }
             />
-            <Route path="/public/:slug" element={<PlaceholderWorkspace title="Public Broadcast Display" />} />
+            <Route path="/public/:slug" element={<PublicDisplayPage />} />
             <Route
               path="/auction"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Live Auction Room" />
+                  <QuickWorkspaceRedirect target="live" />
                 </ProtectedRoute>
               }
             />
@@ -178,7 +182,7 @@ export function App() {
               path="/teams"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Teams & Purses" />
+                  <QuickWorkspaceRedirect target="teams" />
                 </ProtectedRoute>
               }
             />
@@ -186,7 +190,7 @@ export function App() {
               path="/players"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Players Registry" />
+                  <QuickWorkspaceRedirect target="players" />
                 </ProtectedRoute>
               }
             />
@@ -194,7 +198,7 @@ export function App() {
               path="/analytics"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Auction Analytics" />
+                  <QuickWorkspaceRedirect target="analytics" />
                 </ProtectedRoute>
               }
             />
