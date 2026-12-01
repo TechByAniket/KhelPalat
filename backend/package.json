@@ -13,6 +13,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:push": "prisma db push",
     "prisma:seed": "tsx prisma/seed.ts",
+    "db:dev": "tsx scripts/dev-db.ts",
+    "db:setup:dev": "tsx scripts/with-db.ts \"npx prisma db push --skip-generate && npx tsx prisma/seed.ts\"",
     "test": "vitest run"
   },
   "dependencies": {
