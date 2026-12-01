@@ -15,6 +15,7 @@ import { LeagueSettingsPage } from '@/pages/leagues/LeagueSettingsPage';
 import { PlayersPage } from '@/pages/players/PlayersPage';
 import { TeamsPage } from '@/pages/teams/TeamsPage';
 import { TeamDashboardPage } from '@/pages/teams/TeamDashboardPage';
+import { AuctionConfigPage } from '@/pages/auction/AuctionConfigPage';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card, CardContent } from '@/components/ui/Card';
 
@@ -127,7 +128,7 @@ export function App() {
               path="/leagues/:leagueId/auction-config"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Auction Configuration" />
+                  <AuctionConfigPage />
                 </ProtectedRoute>
               }
             />
