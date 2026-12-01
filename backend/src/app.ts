@@ -16,6 +16,7 @@ import { auctionRoutes } from './modules/auctions/auctions.routes';
 import { liveAuctionRoutes } from './modules/bids/liveAuction.routes';
 import { analyticsRoutes } from './modules/analytics/analytics.routes';
 import { notificationRoutes } from './modules/notifications/notifications.routes';
+import { reportRoutes } from './modules/reports/reports.routes';
 
 export function createApp() {
   const app = express();
@@ -69,6 +70,7 @@ export function createApp() {
   app.use('/api/leagues/:leagueId/auctions', auctionRoutes);
   app.use('/api/leagues/:leagueId/live', liveAuctionRoutes);
   app.use('/api/leagues/:leagueId/analytics', analyticsRoutes);
+  app.use('/api/leagues/:leagueId/reports', reportRoutes);
   app.use('/api/notifications', notificationRoutes);
 
   app.use((_req, res) => {
