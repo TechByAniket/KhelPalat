@@ -14,6 +14,8 @@ import { playerRoutes } from './modules/players/players.routes';
 import { teamRoutes } from './modules/teams/teams.routes';
 import { auctionRoutes } from './modules/auctions/auctions.routes';
 import { liveAuctionRoutes } from './modules/bids/liveAuction.routes';
+import { analyticsRoutes } from './modules/analytics/analytics.routes';
+import { notificationRoutes } from './modules/notifications/notifications.routes';
 
 export function createApp() {
   const app = express();
@@ -66,6 +68,8 @@ export function createApp() {
   app.use('/api/leagues/:leagueId/teams', teamRoutes);
   app.use('/api/leagues/:leagueId/auctions', auctionRoutes);
   app.use('/api/leagues/:leagueId/live', liveAuctionRoutes);
+  app.use('/api/leagues/:leagueId/analytics', analyticsRoutes);
+  app.use('/api/notifications', notificationRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({
