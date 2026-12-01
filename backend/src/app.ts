@@ -13,6 +13,7 @@ import { categoryRoutes } from './modules/categories/categories.routes';
 import { playerRoutes } from './modules/players/players.routes';
 import { teamRoutes } from './modules/teams/teams.routes';
 import { auctionRoutes } from './modules/auctions/auctions.routes';
+import { liveAuctionRoutes } from './modules/bids/liveAuction.routes';
 
 export function createApp() {
   const app = express();
@@ -64,6 +65,7 @@ export function createApp() {
   app.use('/api/leagues/:leagueId/players', playerRoutes);
   app.use('/api/leagues/:leagueId/teams', teamRoutes);
   app.use('/api/leagues/:leagueId/auctions', auctionRoutes);
+  app.use('/api/leagues/:leagueId/live', liveAuctionRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({
