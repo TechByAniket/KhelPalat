@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Builds & caches
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Database & uploads
+*.sqlite
+*.db
+uploads/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Internal project markdown docs (keep only README.md open for commits)
+PRD.md
+ARCHITECTURE.md
+TASKS.md
+PROGRESS.md
+TODO.md
+/*.md
+!/README.md
+!/readme.md
