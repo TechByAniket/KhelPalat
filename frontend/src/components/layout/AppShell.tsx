@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Trophy,
   LayoutDashboard,
@@ -15,8 +16,10 @@ import {
   LogOut,
   UserCircle,
   ShieldAlert,
+  Bell,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { apiRequest } from '@/lib/api';
 import type { ConnectionState } from '@/lib/socket';
 import { useAuth } from '@/context/AuthContext';
 
@@ -104,7 +107,26 @@ export function AppShell({
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const notifQuery = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () =>
+      apiRequest<{
+        success: boolean;
+        data: { id: string; title: string; message: string; isRead: boolean; createdAt: string }[];
+      }>('/notifications'),
+    enabled: Boolean(user),
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: () => apiRequest('/notifications/read-all', { method: 'PATCH' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  });
+
+  const unreadCount = (notifQuery.data?.data ?? []).filter((n) => !n.isRead).length;
 
   const computedNav =
     user?.platformRole === 'SUPER_ADMIN'
@@ -168,9 +190,53 @@ export function AppShell({
               <BrandLogo />
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 relative">
             <ConnectionBadge status={connectionStatus} />
             {headerRight}
+            {user && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(!notifOpen)}
+                  className="relative rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                  aria-label="Notifications"
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-brand-orange text-[10px] font-bold text-white flex items-center justify-center">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white shadow-xl p-3 z-50 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>Notifications</span>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => markReadMutation.mutate()}
+                          className="text-brand-orange hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 text-xs">
+                      {(notifQuery.data?.data ?? []).slice(0, 8).map((n) => (
+                        <div key={n.id} className="py-2">
+                          <p className="font-semibold text-slate-900">{n.title}</p>
+                          <p className="text-slate-600">{n.message}</p>
+                        </div>
+                      ))}
+                      {(notifQuery.data?.data ?? []).length === 0 && (
+                        <p className="py-3 text-slate-500">No notifications yet.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             {user ? (
               <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
                 <Link

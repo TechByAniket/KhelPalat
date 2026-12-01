@@ -20,6 +20,7 @@ import { LiveAuctionRoomPage } from '@/pages/auction/LiveAuctionRoomPage';
 import { AuctioneerConsolePage } from '@/pages/auction/AuctioneerConsolePage';
 import { PublicDisplayPage } from '@/pages/auction/PublicDisplayPage';
 import { AnalyticsPage } from '@/pages/analytics/AnalyticsPage';
+import { ReportsPage } from '@/pages/reports/ReportsPage';
 import { QuickWorkspaceRedirect } from '@/components/layout/QuickWorkspaceRedirect';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -165,7 +166,7 @@ export function App() {
               path="/leagues/:leagueId/reports"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Reports & Exports" />
+                  <ReportsPage />
                 </ProtectedRoute>
               }
             />
