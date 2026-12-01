@@ -8,6 +8,7 @@ import { prisma } from './config/prisma';
 import { errorHandler } from './middleware/error.middleware';
 import { authRoutes } from './modules/auth/auth.routes';
 import { adminRoutes } from './modules/users/users.routes';
+import { leagueRoutes } from './modules/leagues/leagues.routes';
 
 export function createApp() {
   const app = express();
@@ -54,6 +55,7 @@ export function createApp() {
 
   app.use('/api/auth', authRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/leagues', leagueRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({

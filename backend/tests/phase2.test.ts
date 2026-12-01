@@ -3,7 +3,7 @@ import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
-import { startTestDb, stopTestDb } from './testDb';
+import { resetTestDb, startTestDb, stopTestDb } from './testDb';
 
 describe('Phase 2: Authentication & RBAC', () => {
   const app = createApp();
@@ -12,6 +12,7 @@ describe('Phase 2: Authentication & RBAC', () => {
 
   beforeAll(async () => {
     await startTestDb();
+    await resetTestDb();
     const hash = await bcrypt.hash('Admin123!', 10);
     await prisma.user.upsert({
       where: { email: 'superadmin@khelpalat.test' },

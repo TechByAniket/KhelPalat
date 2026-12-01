@@ -3,8 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
-    testTimeout: 60000,
-    hookTimeout: 60000,
+    globalSetup: ['./tests/globalSetup.ts'],
+    testTimeout: 30000,
+    hookTimeout: 30000,
     fileParallelism: false,
     env: {
       NODE_ENV: 'test',
