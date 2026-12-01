@@ -17,6 +17,7 @@ export async function setup() {
     password: 'postgres',
     port: 5434,
     persistent: false,
+    initdbFlags: ['--encoding=UTF8', '--locale=C'],
   });
 
   await pgInstance.initialise();

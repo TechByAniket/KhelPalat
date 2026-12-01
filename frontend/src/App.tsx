@@ -16,6 +16,7 @@ import { PlayersPage } from '@/pages/players/PlayersPage';
 import { TeamsPage } from '@/pages/teams/TeamsPage';
 import { TeamDashboardPage } from '@/pages/teams/TeamDashboardPage';
 import { AuctionConfigPage } from '@/pages/auction/AuctionConfigPage';
+import { LiveAuctionRoomPage } from '@/pages/auction/LiveAuctionRoomPage';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card, CardContent } from '@/components/ui/Card';
 
@@ -136,7 +137,7 @@ export function App() {
               path="/leagues/:leagueId/live"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Live Auction Room" />
+                  <LiveAuctionRoomPage />
                 </ProtectedRoute>
               }
             />
