@@ -335,10 +335,7 @@ function toOptFloat(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export async function bulkImportPlayers(leagueId: string, fileBuffer: Buffer) {
-  const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+export async function bulkImportPlayers(leagueId: string, rows: Record<string, unknown>[]) {
 
   const categories = await prisma.playerCategory.findMany({ where: { leagueId } });
   const categoryByName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));

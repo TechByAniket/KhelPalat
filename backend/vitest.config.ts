@@ -14,7 +14,6 @@ export default defineConfig({
       JWT_SECRET: 'khelpalat-test-secret-key-32-characters',
       JWT_EXPIRES_IN: '1d',
       FRONTEND_ORIGIN: 'http://localhost:5173',
-      UPLOAD_DIR: 'uploads-test',
     },
   },
 });

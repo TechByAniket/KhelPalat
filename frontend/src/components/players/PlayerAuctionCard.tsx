@@ -52,17 +52,9 @@ export function PlayerAuctionCard({ player }: { player: PlayerDto }) {
     <div className="rounded-2xl bg-brand-navy text-white p-5 border border-slate-800 shadow-lg space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3.5">
-          {player.photoUrl ? (
-            <img
-              src={player.photoUrl}
-              alt={player.name}
-              className="h-16 w-16 rounded-xl object-cover border border-slate-700"
-            />
-          ) : (
-            <div className="h-16 w-16 rounded-xl bg-gradient-to-br from-brand-orange to-amber-500 flex items-center justify-center font-display text-xl font-bold text-white">
-              {initials}
-            </div>
-          )}
+          <div className="h-16 w-16 rounded-xl bg-gradient-to-br from-brand-orange to-amber-500 flex items-center justify-center font-display text-xl font-bold text-white">
+            {initials}
+          </div>
           <div>
             <div className="flex flex-wrap items-center gap-1.5">
               {player.category && (

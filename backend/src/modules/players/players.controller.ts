@@ -1,6 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
 import { PlayerAuctionStatus, PlayerRole } from '@prisma/client';
-import { AppError } from '../../utils/errors';
 import * as playersService from './players.service';
 
 export async function listPlayers(req: Request, res: Response, next: NextFunction) {
@@ -63,10 +62,7 @@ export async function deletePlayer(req: Request, res: Response, next: NextFuncti
 
 export async function importPlayers(req: Request, res: Response, next: NextFunction) {
   try {
-    if (!req.file) {
-      throw new AppError('Please upload a CSV or Excel file', 400, 'FILE_REQUIRED');
-    }
-    const result = await playersService.bulkImportPlayers(req.params.leagueId, req.file.buffer);
+    const result = await playersService.bulkImportPlayers(req.params.leagueId, req.body.rows);
     res.status(201).json({ success: true, data: result });
   } catch (err) {
     next(err);

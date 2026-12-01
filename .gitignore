@@ -19,13 +19,11 @@ logs/
 *.log
 npm-debug.log*
 
-# Database & uploads
+# Database
 *.sqlite
 *.db
 .pgdata/
 .pgdata-test/
-uploads/
-uploads-test/
 
 # OS & editor files
 .DS_Store

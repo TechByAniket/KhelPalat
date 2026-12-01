@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { LeagueRole, PlayerRole } from '@prisma/client';
-import multer from 'multer';
 import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.middleware';
 import { requireLeagueRole } from '../../middleware/rbac.middleware';
@@ -8,10 +7,6 @@ import { validateBody } from '../../middleware/validate.middleware';
 import * as playersController from './players.controller';
 
 const router = Router({ mergeParams: true });
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
-});
 
 const statsSchema = z
   .object({
@@ -66,7 +61,7 @@ router.post(
 router.post(
   '/import',
   requireLeagueRole([LeagueRole.ORGANIZER]),
-  upload.single('file'),
+  validateBody(z.object({ rows: z.array(z.record(z.unknown())).min(1) })),
   playersController.importPlayers
 );
 router.patch(

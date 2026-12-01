@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
-import * as XLSX from 'xlsx';
 import { createApp } from '../src/app';
 import { resetTestDb, startTestDb, stopTestDb } from './testDb';
 
@@ -68,21 +67,17 @@ describe('Phase 4: Categories, Players (000/0.00 Stats & Bulk Import) and Teams'
     expect(dup.status).toBe(409);
   });
 
-  it('bulk imports players from XLSX buffer and skips duplicates', async () => {
+  it('bulk imports players from JSON rows and skips duplicates', async () => {
     const rows = [
       { Name: 'Surya Patil', Role: 'Batsman', BasePrice: 1000 },
       { Name: 'Rohan More', Role: 'All-Rounder', BasePrice: 1500, Matches: 18, Runs: 420, Wickets: 15 },
       { Name: 'Kiran Deshmukh', Role: 'Bowler', BasePrice: 800 },
     ];
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 
     const res = await request(app)
       .post(`/api/leagues/${leagueId}/players/import`)
       .set('Authorization', `Bearer ${orgToken}`)
-      .attach('file', buffer, 'players.xlsx');
+      .send({ rows });
 
     expect(res.status).toBe(201);
     expect(res.body.data.importedCount).toBe(2);

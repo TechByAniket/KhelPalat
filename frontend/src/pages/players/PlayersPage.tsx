@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Plus, Upload, Download, Search, Trash2, Eye, Tag } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { Plus, Download, Search, Trash2, Eye, Tag, ClipboardPaste } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { apiRequest, getAuthToken } from '@/lib/api';
 import { formatINR } from '@/lib/formatters';
@@ -31,6 +32,8 @@ export function PlayersPage() {
   const [previewPlayer, setPreviewPlayer] = useState<PlayerDto | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCategories, setShowCategories] = useState(false);
+  const [showBulkPaste, setShowBulkPaste] = useState(false);
+  const [csvText, setCsvText] = useState('Name,Role,BasePrice,City\nVirat Local,Batsman,1500,Andheri');
 
   const [newPlayer, setNewPlayer] = useState({
     name: '',
@@ -141,29 +144,33 @@ export function PlayersPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Failed to add category'),
   });
 
-  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !leagueId) return;
-    const formData = new FormData();
-    formData.append('file', file);
+  const handleBulkPasteImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!leagueId || !csvText.trim()) return;
     try {
+      const wb = XLSX.read(csvText.trim(), { type: 'string' });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+      if (rows.length === 0) {
+        toast.error('No rows detected in pasted CSV');
+        return;
+      }
       const res = await apiRequest<{
         success: boolean;
         data: { importedCount: number; skipped: { name: string; reason: string }[] };
       }>(`/leagues/${leagueId}/players/import`, {
         method: 'POST',
-        body: formData,
+        json: { rows },
       });
       queryClient.invalidateQueries({ queryKey: ['players', leagueId] });
+      setShowBulkPaste(false);
       toast.success(
         `Imported ${res.data.importedCount} players${
           res.data.skipped.length ? ` (${res.data.skipped.length} skipped)` : ''
         }`
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Import failed');
-    } finally {
-      e.target.value = '';
+      toast.error(err instanceof Error ? err.message : 'Bulk import failed');
     }
   };
 
@@ -199,15 +206,9 @@ export function PlayersPage() {
             <Button variant="outline" size="sm" onClick={() => setShowCategories(!showCategories)}>
               <Tag className="h-4 w-4" /> Categories
             </Button>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 h-8 text-xs font-medium text-slate-700 hover:bg-slate-50">
-              <Upload className="h-4 w-4" /> Import CSV/XLSX
-              <input
-                type="file"
-                accept=".csv,.xlsx,.xls"
-                onChange={handleFileImport}
-                className="hidden"
-              />
-            </label>
+            <Button variant="outline" size="sm" onClick={() => setShowBulkPaste(!showBulkPaste)}>
+              <ClipboardPaste className="h-4 w-4" /> Paste CSV
+            </Button>
             <Button variant="outline" size="sm" onClick={() => handleExport('xlsx')}>
               <Download className="h-4 w-4" /> Export
             </Button>
@@ -216,6 +217,32 @@ export function PlayersPage() {
             </Button>
           </div>
         </div>
+
+        {/* Bulk Paste CSV */}
+        {showBulkPaste && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Bulk Import Players (Paste CSV)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleBulkPasteImport} className="space-y-3">
+                <textarea
+                  rows={5}
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-3 font-mono text-xs focus:border-brand-orange focus:outline-none focus:ring-2 focus:ring-brand-orange/20"
+                  placeholder="Name,Role,BasePrice,City,Matches,Runs,Wickets"
+                />
+                <div className="flex gap-2">
+                  <Button type="submit">Import Rows</Button>
+                  <Button type="button" variant="outline" onClick={() => setShowBulkPaste(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Categories Manager */}
         {showCategories && (

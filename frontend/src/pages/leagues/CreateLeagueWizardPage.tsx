@@ -21,8 +21,6 @@ export function CreateLeagueWizardPage() {
     city: 'Mumbai',
     season: '2026',
     description: '',
-    logoUrl: '',
-    bannerUrl: '',
     organizerName: user?.name || '',
     contactEmail: user?.email || '',
     contactPhone: user?.phone || '',
@@ -50,8 +48,6 @@ export function CreateLeagueWizardPage() {
         json: {
           ...form,
           slug: form.slug.trim() || undefined,
-          logoUrl: form.logoUrl.trim() || null,
-          bannerUrl: form.bannerUrl.trim() || null,
           auctionDate: form.auctionDate || null,
         },
       });
@@ -143,20 +139,6 @@ export function CreateLeagueWizardPage() {
                     onChange={(e) => update('city', e.target.value)}
                     placeholder="Mumbai"
                   />
-                  <div className="grid sm:grid-cols-2 gap-4">
-                    <Input
-                      label="Logo URL (Optional)"
-                      value={form.logoUrl}
-                      onChange={(e) => update('logoUrl', e.target.value)}
-                      placeholder="https://..."
-                    />
-                    <Input
-                      label="Banner URL (Optional)"
-                      value={form.bannerUrl}
-                      onChange={(e) => update('bannerUrl', e.target.value)}
-                      placeholder="https://..."
-                    />
-                  </div>
                   <div className="space-y-1.5">
                     <label className="block text-sm font-medium text-slate-700">
                       Tournament Description
