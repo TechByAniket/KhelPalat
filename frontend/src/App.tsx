@@ -12,6 +12,9 @@ import { LeagueListPage } from '@/pages/leagues/LeagueListPage';
 import { CreateLeagueWizardPage } from '@/pages/leagues/CreateLeagueWizardPage';
 import { LeagueDashboardPage } from '@/pages/leagues/LeagueDashboardPage';
 import { LeagueSettingsPage } from '@/pages/leagues/LeagueSettingsPage';
+import { PlayersPage } from '@/pages/players/PlayersPage';
+import { TeamsPage } from '@/pages/teams/TeamsPage';
+import { TeamDashboardPage } from '@/pages/teams/TeamDashboardPage';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card, CardContent } from '@/components/ui/Card';
 
@@ -100,7 +103,15 @@ export function App() {
               path="/leagues/:leagueId/teams"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="League Teams Management" />
+                  <TeamsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/teams/:teamId"
+              element={
+                <ProtectedRoute>
+                  <TeamDashboardPage />
                 </ProtectedRoute>
               }
             />
@@ -108,7 +119,7 @@ export function App() {
               path="/leagues/:leagueId/players"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="League Players Management" />
+                  <PlayersPage />
                 </ProtectedRoute>
               }
             />
