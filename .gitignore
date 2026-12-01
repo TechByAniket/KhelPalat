@@ -22,7 +22,10 @@ npm-debug.log*
 # Database & uploads
 *.sqlite
 *.db
+.pgdata/
+.pgdata-test/
 uploads/
+uploads-test/
 
 # OS & editor files
 .DS_Store
