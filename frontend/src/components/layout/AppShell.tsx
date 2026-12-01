@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Trophy,
   LayoutDashboard,
@@ -12,9 +12,13 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  LogOut,
+  UserCircle,
+  ShieldAlert,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ConnectionState } from '@/lib/socket';
+import { useAuth } from '@/context/AuthContext';
 
 interface NavItem {
   label: string;
@@ -98,7 +102,19 @@ export function AppShell({
   headerRight,
 }: AppShellProps) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const computedNav =
+    user?.platformRole === 'SUPER_ADMIN'
+      ? [...navItems, { label: 'Super Admin', to: '/admin', icon: ShieldAlert }]
+      : navItems;
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
@@ -108,7 +124,7 @@ export function AppShell({
           <BrandLogo dark />
         </div>
         <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
+          {computedNav.map((item) => {
             const active =
               item.to === '/'
                 ? location.pathname === '/'
@@ -155,13 +171,39 @@ export function AppShell({
           <div className="flex items-center gap-3">
             <ConnectionBadge status={connectionStatus} />
             {headerRight}
+            {user ? (
+              <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
+                <Link
+                  to="/profile"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  <UserCircle className="h-4 w-4 text-brand-orange" />
+                  <span className="hidden sm:inline max-w-[120px] truncate">{user.name}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Sign out"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-red-600"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <Link
+                to="/login"
+                className="rounded-lg bg-brand-orange px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-orange-hover"
+              >
+                Sign In
+              </Link>
+            )}
           </div>
         </header>
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="lg:hidden border-b border-slate-200 bg-brand-navy px-4 py-3 space-y-1">
-            {navItems.map((item) => {
+            {computedNav.map((item) => {
               const Icon = item.icon;
               const active =
                 item.to === '/'
