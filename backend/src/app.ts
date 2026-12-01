@@ -6,6 +6,8 @@ import fs from 'fs';
 import { env } from './config/env';
 import { prisma } from './config/prisma';
 import { errorHandler } from './middleware/error.middleware';
+import { authRoutes } from './modules/auth/auth.routes';
+import { adminRoutes } from './modules/users/users.routes';
 
 export function createApp() {
   const app = express();
@@ -49,6 +51,9 @@ export function createApp() {
       database: dbStatus,
     });
   });
+
+  app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({
