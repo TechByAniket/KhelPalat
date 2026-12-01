@@ -8,6 +8,10 @@ import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
 import { ProfilePage } from '@/pages/auth/ProfilePage';
 import { SuperAdminPage } from '@/pages/admin/SuperAdminPage';
+import { LeagueListPage } from '@/pages/leagues/LeagueListPage';
+import { CreateLeagueWizardPage } from '@/pages/leagues/CreateLeagueWizardPage';
+import { LeagueDashboardPage } from '@/pages/leagues/LeagueDashboardPage';
+import { LeagueSettingsPage } from '@/pages/leagues/LeagueSettingsPage';
 import { AppShell } from '@/components/layout/AppShell';
 import { Card, CardContent } from '@/components/ui/Card';
 
@@ -64,10 +68,91 @@ export function App() {
               path="/leagues"
               element={
                 <ProtectedRoute>
-                  <PlaceholderWorkspace title="Leagues Workspace" />
+                  <LeagueListPage />
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="/leagues/new"
+              element={
+                <ProtectedRoute>
+                  <CreateLeagueWizardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId"
+              element={
+                <ProtectedRoute>
+                  <LeagueDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/settings"
+              element={
+                <ProtectedRoute>
+                  <LeagueSettingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/teams"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="League Teams Management" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/players"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="League Players Management" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/auction-config"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="Auction Configuration" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/live"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="Live Auction Room" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/auctioneer"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="Auctioneer Console" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/analytics"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="Analytics & Leaderboards" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leagues/:leagueId/reports"
+              element={
+                <ProtectedRoute>
+                  <PlaceholderWorkspace title="Reports & Exports" />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="/public/:slug" element={<PlaceholderWorkspace title="Public Broadcast Display" />} />
             <Route
               path="/auction"
               element={
