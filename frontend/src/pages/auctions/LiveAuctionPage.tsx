@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Flag,
   Gavel,
   Monitor,
   Pause,
@@ -69,6 +70,7 @@ export function LiveAuctionPage() {
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
   const [customBid, setCustomBid] = useState<string>("");
   const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
 
   const auction = liveState?.auction;
   const teams = useMemo(() => liveState?.teams ?? [], [liveState?.teams]);
@@ -278,14 +280,15 @@ export function LiveAuctionPage() {
                     Next Lot
                   </Button>
                 )}
-                {auction.status !== "COMPLETED" && !currentLot && (
+                {auction.status !== "COMPLETED" && (
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="destructive"
                     loading={isMutating}
-                    onClick={() => void runLifecycleAction("complete")}
+                    onClick={() => setConfirmEndOpen(true)}
                   >
-                    Complete Auction
+                    <Flag className="h-3.5 w-3.5" />
+                    End Auction
                   </Button>
                 )}
               </div>
@@ -866,6 +869,61 @@ export function LiveAuctionPage() {
                 </div>
               </div>
             )}
+          </Dialog>
+
+          {/* Confirm End Auction Dialog */}
+          <Dialog
+            open={confirmEndOpen}
+            onClose={() => setConfirmEndOpen(false)}
+            title="End auction?"
+            description="Ending the auction marks it COMPLETED and closes bidding."
+          >
+            <div className="space-y-4">
+              {currentLot?.status === "ACTIVE" && currentLot.highestBidTeamId ? (
+                <div className="rounded-xl border border-kp-amber/35 bg-kp-amber-bg p-3.5 text-xs text-kp-amber">
+                  <strong>{currentLot.player.name}</strong> currently has an active bid of{" "}
+                  <strong className="tabular-nums">
+                    {formatCurrency(currentLot.currentBid)}
+                  </strong>{" "}
+                  by <strong>{currentLot.highestBidTeam?.name ?? "a team"}</strong>. Please
+                  Confirm SOLD or Mark UNSOLD on the active lot before ending the auction.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-kp-border bg-kp-surface-muted p-3.5 text-[13px] text-kp-text-secondary">
+                  {upcomingLots.length > 0 ? (
+                    <span>
+                      There {upcomingLots.length === 1 ? "is" : "are"}{" "}
+                      <strong className="text-kp-text tabular-nums">
+                        {upcomingLots.length}
+                      </strong>{" "}
+                      remaining pending lot{upcomingLots.length === 1 ? "" : "s"} in the
+                      queue. Unbid players will remain available.
+                    </span>
+                  ) : (
+                    <span>All lots in this auction will be finalized as completed.</span>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2.5">
+                <Button variant="outline" onClick={() => setConfirmEndOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={Boolean(
+                    currentLot?.status === "ACTIVE" && currentLot.highestBidTeamId
+                  )}
+                  loading={isMutating}
+                  onClick={async () => {
+                    await runLifecycleAction("complete");
+                    setConfirmEndOpen(false);
+                  }}
+                >
+                  Confirm End Auction
+                </Button>
+              </div>
+            </div>
           </Dialog>
         </div>
       )}

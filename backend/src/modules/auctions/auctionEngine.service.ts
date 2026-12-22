@@ -1120,16 +1120,44 @@ export async function completeAuction(leagueId: string, auctionId: string) {
     }
 
     if (auction.currentLotId) {
+      await tx.$queryRaw`
+        SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
+      `;
+
       const current = await tx.auctionLot.findUnique({
         where: { id: auction.currentLotId },
-        select: { status: true },
+        select: {
+          id: true,
+          playerId: true,
+          status: true,
+          currentBid: true,
+          highestBidTeamId: true,
+        },
       });
+
       if (current?.status === LotStatus.ACTIVE) {
-        throw new AppError(
-          "Finalize the active player lot before completing the auction",
-          400,
-          "ACTIVE_LOT_EXISTS"
-        );
+        if (current.highestBidTeamId && current.currentBid > 0n) {
+          throw new AppError(
+            "Current player lot has an active bid; confirm SOLD or mark UNSOLD before ending the auction",
+            400,
+            "ACTIVE_LOT_EXISTS"
+          );
+        }
+
+        // Return unbid active lot back to PENDING/AVAILABLE when ending early
+        await tx.auctionLot.update({
+          where: { id: current.id },
+          data: {
+            status: LotStatus.PENDING,
+            deadlineAt: null,
+            pausedRemainingMs: null,
+          },
+        });
+
+        await tx.player.update({
+          where: { id: current.playerId },
+          data: { status: PlayerStatus.AVAILABLE },
+        });
       }
     }
 
