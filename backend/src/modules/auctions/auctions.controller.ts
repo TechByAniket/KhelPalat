@@ -1,12 +1,21 @@
 import { NextFunction, Request, Response } from "express";
 import {
+  addPlayersToAuction,
   createAuction,
   deleteAuction,
   getAuctionById,
+  listAuctionLots,
   listLeagueAuctions,
+  removeAuctionLot,
+  reorderAuctionLots,
   updateAuctionConfig,
 } from "./auctions.service";
-import { CreateAuctionInput, UpdateAuctionInput } from "./auctions.validation";
+import {
+  AddAuctionLotsInput,
+  CreateAuctionInput,
+  ReorderLotsInput,
+  UpdateAuctionInput,
+} from "./auctions.validation";
 
 export async function createAuctionHandler(
   req: Request,
@@ -94,6 +103,84 @@ export async function deleteAuctionHandler(
     res.status(200).json({
       success: true,
       message: "Auction deleted successfully",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listAuctionLotsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const lots = await listAuctionLots(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: { lots },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function addPlayersToAuctionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const lots = await addPlayersToAuction(
+      leagueId,
+      auctionId,
+      req.body as AddAuctionLotsInput
+    );
+    res.status(201).json({
+      success: true,
+      data: { lots, count: lots.length },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reorderAuctionLotsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const body = req.body as ReorderLotsInput;
+    const lots = await reorderAuctionLots(leagueId, auctionId, body.lotIds);
+    res.status(200).json({
+      success: true,
+      data: { lots },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeAuctionLotHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const lotId = String(req.params.lotId);
+    await removeAuctionLot(leagueId, auctionId, lotId);
+    res.status(200).json({
+      success: true,
+      message: "Auction lot removed from queue",
     });
   } catch (err) {
     next(err);

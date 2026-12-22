@@ -1,8 +1,12 @@
-import { AuctionStatus, Prisma } from "@prisma/client";
+import { AuctionStatus, LotStatus, PlayerStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
-import { CreateAuctionInput, UpdateAuctionInput } from "./auctions.validation";
+import {
+  AddAuctionLotsInput,
+  CreateAuctionInput,
+  UpdateAuctionInput,
+} from "./auctions.validation";
 
 const lotDetailInclude = {
   player: {
@@ -187,5 +191,237 @@ export async function deleteAuction(leagueId: string, auctionId: string) {
 
   await prisma.auction.delete({
     where: { id: existing.id },
+  });
+}
+
+export async function listAuctionLots(leagueId: string, auctionId: string) {
+  const auction = await prisma.auction.findFirst({
+    where: { id: auctionId, leagueId },
+    select: { id: true },
+  });
+
+  if (!auction) {
+    throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+  }
+
+  const lots = await prisma.auctionLot.findMany({
+    where: { auctionId },
+    include: lotDetailInclude,
+    orderBy: { lotNumber: "asc" },
+  });
+
+  return serializeJson(lots);
+}
+
+export async function addPlayersToAuction(
+  leagueId: string,
+  auctionId: string,
+  input: AddAuctionLotsInput
+) {
+  const auction = await prisma.auction.findFirst({
+    where: { id: auctionId, leagueId },
+    select: { id: true, status: true },
+  });
+
+  if (!auction) {
+    throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+  }
+
+  if (auction.status === AuctionStatus.COMPLETED) {
+    throw new AppError(
+      "Cannot add players to a completed auction",
+      400,
+      "AUCTION_COMPLETED"
+    );
+  }
+
+  const existingActiveOrPendingLots = await prisma.auctionLot.findMany({
+    where: {
+      auctionId,
+      status: { in: [LotStatus.PENDING, LotStatus.ACTIVE] },
+    },
+    select: { playerId: true },
+  });
+  const queuedPlayerIds = new Set(existingActiveOrPendingLots.map((l) => l.playerId));
+
+  let playersToAdd;
+  if (input.addAllAvailable) {
+    playersToAdd = await prisma.player.findMany({
+      where: {
+        leagueId,
+        status: { in: [PlayerStatus.AVAILABLE, PlayerStatus.UNSOLD] },
+        id: { notIn: Array.from(queuedPlayerIds) },
+      },
+      orderBy: [{ category: "asc" }, { name: "asc" }],
+    });
+  } else {
+    const requestedIds = Array.from(new Set(input.playerIds ?? []));
+    const foundPlayers = await prisma.player.findMany({
+      where: {
+        leagueId,
+        id: { in: requestedIds },
+      },
+    });
+
+    if (foundPlayers.length !== requestedIds.length) {
+      throw new AppError(
+        "One or more players were not found in this league",
+        404,
+        "PLAYER_NOT_FOUND"
+      );
+    }
+
+    const byId = new Map(foundPlayers.map((p) => [p.id, p]));
+    playersToAdd = [];
+    for (const id of requestedIds) {
+      const player = byId.get(id)!;
+      if (player.status === PlayerStatus.SOLD) {
+        throw new AppError(
+          `Player ${player.name} is already sold`,
+          400,
+          "PLAYER_ALREADY_SOLD"
+        );
+      }
+      if (queuedPlayerIds.has(player.id)) {
+        throw new AppError(
+          `Player ${player.name} is already queued in this auction`,
+          409,
+          "PLAYER_ALREADY_QUEUED"
+        );
+      }
+      playersToAdd.push(player);
+    }
+  }
+
+  if (playersToAdd.length === 0) {
+    return [];
+  }
+
+  const createdLots = await prisma.$transaction(async (tx) => {
+    const maxAgg = await tx.auctionLot.aggregate({
+      where: { auctionId },
+      _max: { lotNumber: true },
+    });
+    let nextLotNumber = (maxAgg._max.lotNumber ?? 0) + 1;
+
+    const results = [];
+    for (const player of playersToAdd) {
+      const lot = await tx.auctionLot.create({
+        data: {
+          auctionId,
+          playerId: player.id,
+          lotNumber: nextLotNumber++,
+          status: LotStatus.PENDING,
+          basePrice: player.basePrice,
+          currentBid: 0n,
+        },
+        include: lotDetailInclude,
+      });
+      results.push(lot);
+    }
+
+    return results;
+  });
+
+  return serializeJson(createdLots);
+}
+
+export async function reorderAuctionLots(
+  leagueId: string,
+  auctionId: string,
+  lotIds: string[]
+) {
+  const auction = await prisma.auction.findFirst({
+    where: { id: auctionId, leagueId },
+    select: { id: true },
+  });
+
+  if (!auction) {
+    throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+  }
+
+  const uniqueLotIds = new Set(lotIds);
+  if (uniqueLotIds.size !== lotIds.length) {
+    throw new AppError("Duplicate lot IDs provided", 400, "DUPLICATE_LOT_IDS");
+  }
+
+  const allLots = await prisma.auctionLot.findMany({
+    where: { auctionId },
+    orderBy: { lotNumber: "asc" },
+  });
+
+  const pendingLots = allLots.filter((l) => l.status === LotStatus.PENDING);
+  if (pendingLots.length !== lotIds.length) {
+    throw new AppError(
+      "lotIds must include every pending lot in the auction",
+      400,
+      "LOT_SET_MISMATCH"
+    );
+  }
+
+  const pendingSet = new Set(pendingLots.map((l) => l.id));
+  for (const id of lotIds) {
+    if (!pendingSet.has(id)) {
+      throw new AppError(
+        `Lot ${id} is not a pending lot in this auction`,
+        400,
+        "INVALID_PENDING_LOT"
+      );
+    }
+  }
+
+  const nonPendingMaxLot = allLots
+    .filter((l) => l.status !== LotStatus.PENDING)
+    .reduce((max, l) => (l.lotNumber > max ? l.lotNumber : max), 0);
+
+  await prisma.$transaction(async (tx) => {
+    // Phase 1: move pending lots to temporary negative lot numbers to avoid unique collisions
+    for (let i = 0; i < lotIds.length; i++) {
+      await tx.auctionLot.update({
+        where: { id: lotIds[i] },
+        data: { lotNumber: -(i + 1) },
+      });
+    }
+
+    // Phase 2: assign final sequential lot numbers
+    for (let i = 0; i < lotIds.length; i++) {
+      await tx.auctionLot.update({
+        where: { id: lotIds[i] },
+        data: { lotNumber: nonPendingMaxLot + i + 1 },
+      });
+    }
+  });
+
+  return listAuctionLots(leagueId, auctionId);
+}
+
+export async function removeAuctionLot(
+  leagueId: string,
+  auctionId: string,
+  lotId: string
+) {
+  const lot = await prisma.auctionLot.findFirst({
+    where: {
+      id: lotId,
+      auctionId,
+      auction: { leagueId },
+    },
+    select: { id: true, status: true },
+  });
+
+  if (!lot) {
+    throw new AppError("Auction lot not found", 404, "LOT_NOT_FOUND");
+  }
+
+  if (lot.status !== LotStatus.PENDING) {
+    throw new AppError(
+      "Only pending lots can be removed from the queue",
+      400,
+      "LOT_NOT_PENDING"
+    );
+  }
+
+  await prisma.auctionLot.delete({
+    where: { id: lot.id },
   });
 }

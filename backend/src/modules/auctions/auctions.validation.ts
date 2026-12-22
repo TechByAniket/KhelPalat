@@ -6,6 +6,12 @@ export const leagueAuctionParamsSchema = z.object({
   auctionId: z.string().uuid("Invalid auction ID"),
 });
 
+export const leagueAuctionLotParamsSchema = z.object({
+  leagueId: z.string().uuid("Invalid league ID"),
+  auctionId: z.string().uuid("Invalid auction ID"),
+  lotId: z.string().uuid("Invalid lot ID"),
+});
+
 export const createAuctionSchema = z
   .object({
     name: z.string().trim().min(2, "Auction name must be at least 2 characters").max(120),
@@ -48,5 +54,23 @@ export const updateAuctionSchema = z
     message: "At least one field must be provided for update",
   });
 
+export const addAuctionLotsSchema = z
+  .object({
+    playerIds: z.array(z.string().uuid("Invalid player ID")).min(1).max(500).optional(),
+    addAllAvailable: z.boolean().optional(),
+  })
+  .refine(
+    (d) => (d.playerIds && d.playerIds.length > 0) || d.addAllAvailable === true,
+    {
+      message: "Provide playerIds or set addAllAvailable to true",
+    }
+  );
+
+export const reorderLotsSchema = z.object({
+  lotIds: z.array(z.string().uuid("Invalid lot ID")).min(1, "lotIds cannot be empty"),
+});
+
 export type CreateAuctionInput = z.infer<typeof createAuctionSchema>;
 export type UpdateAuctionInput = z.infer<typeof updateAuctionSchema>;
+export type AddAuctionLotsInput = z.infer<typeof addAuctionLotsSchema>;
+export type ReorderLotsInput = z.infer<typeof reorderLotsSchema>;
