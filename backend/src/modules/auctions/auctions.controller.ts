@@ -1,4 +1,13 @@
 import { NextFunction, Request, Response } from "express";
+import {
+  broadcastAuctionCompleted,
+  broadcastAuctionPaused,
+  broadcastAuctionResumed,
+  broadcastAuctionStarted,
+  broadcastBidPlaced,
+  broadcastLotFinalized,
+  broadcastNextLot,
+} from "../../sockets/auctionEvents";
 import { AppError } from "../../utils/errors";
 import {
   activateNextLot,
@@ -230,6 +239,7 @@ export async function startAuctionHandler(
     const leagueId = String(req.params.leagueId);
     const auctionId = String(req.params.auctionId);
     const state = await startAuction(leagueId, auctionId);
+    broadcastAuctionStarted(auctionId, state);
     res.status(200).json({
       success: true,
       data: state,
@@ -248,6 +258,7 @@ export async function pauseAuctionHandler(
     const leagueId = String(req.params.leagueId);
     const auctionId = String(req.params.auctionId);
     const state = await pauseAuction(leagueId, auctionId);
+    broadcastAuctionPaused(auctionId, state);
     res.status(200).json({
       success: true,
       data: state,
@@ -266,6 +277,7 @@ export async function resumeAuctionHandler(
     const leagueId = String(req.params.leagueId);
     const auctionId = String(req.params.auctionId);
     const state = await resumeAuction(leagueId, auctionId);
+    broadcastAuctionResumed(auctionId, state);
     res.status(200).json({
       success: true,
       data: state,
@@ -284,6 +296,7 @@ export async function activateNextLotHandler(
     const leagueId = String(req.params.leagueId);
     const auctionId = String(req.params.auctionId);
     const state = await activateNextLot(leagueId, auctionId);
+    broadcastNextLot(auctionId, state);
     res.status(200).json({
       success: true,
       data: state,
@@ -311,6 +324,7 @@ export async function placeBidHandler(
       leagueRole: req.leagueRole,
       input: req.body as PlaceBidInput,
     });
+    broadcastBidPlaced(auctionId, result);
     res.status(201).json({
       success: true,
       data: result,
@@ -351,6 +365,9 @@ export async function finalizeLotHandler(
       expectedLotId: body.lotId,
       autoAdvance: body.autoAdvance,
     });
+    if (result) {
+      broadcastLotFinalized(auctionId, result);
+    }
     res.status(200).json({
       success: true,
       data: result,
@@ -374,6 +391,9 @@ export async function markLotSoldHandler(
       forceOutcome: "SOLD",
       autoAdvance: body.autoAdvance,
     });
+    if (result) {
+      broadcastLotFinalized(auctionId, result);
+    }
     res.status(200).json({
       success: true,
       data: result,
@@ -397,6 +417,9 @@ export async function markLotUnsoldHandler(
       forceOutcome: "UNSOLD",
       autoAdvance: body.autoAdvance,
     });
+    if (result) {
+      broadcastLotFinalized(auctionId, result);
+    }
     res.status(200).json({
       success: true,
       data: result,
@@ -434,6 +457,7 @@ export async function completeAuctionHandler(
     const leagueId = String(req.params.leagueId);
     const auctionId = String(req.params.auctionId);
     const state = await completeAuction(leagueId, auctionId);
+    broadcastAuctionCompleted(auctionId, state);
     res.status(200).json({
       success: true,
       data: state,

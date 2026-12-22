@@ -3,8 +3,15 @@ import { LeagueRole, UserRole } from "@prisma/client";
 import { Server, Socket } from "socket.io";
 import { env } from "../config/env";
 import { prisma } from "../config/prisma";
-import { getLiveAuctionState } from "../modules/auctions/auctionEngine.service";
+import {
+  getLiveAuctionState,
+  placeBid,
+  registerTimerFinalizedListener,
+} from "../modules/auctions/auctionEngine.service";
+import { placeBidSchema } from "../modules/auctions/auctions.validation";
+import { AppError } from "../utils/errors";
 import { verifyToken } from "../utils/jwt";
+import { broadcastBidPlaced, broadcastLotFinalized } from "./auctionEvents";
 
 export interface SocketUser {
   userId: string;
@@ -16,6 +23,14 @@ export interface SocketUser {
 interface JoinAuctionPayload {
   auctionId: string;
   leagueId?: string;
+}
+
+interface SocketBidPayload {
+  auctionId: string;
+  teamId?: string;
+  lotId?: string;
+  expectedCurrentBid?: number;
+  amount?: number;
 }
 
 let ioInstance: Server | null = null;
@@ -84,6 +99,10 @@ export function initSocketServer(httpServer: http.Server): Server {
       origin: env.FRONTEND_ORIGIN,
       credentials: true,
     },
+  });
+
+  registerTimerFinalizedListener((_leagueId, auctionId, result) => {
+    broadcastLotFinalized(auctionId, result);
   });
 
   io.use(async (socket, next) => {
@@ -162,6 +181,61 @@ export function initSocketServer(httpServer: http.Server): Server {
         await socket.leave(getAuctionRoom(payload.auctionId));
       }
     });
+
+    socket.on(
+      "bid:place",
+      async (
+        payload: SocketBidPayload,
+        ack?: (response: {
+          success: boolean;
+          data?: unknown;
+          error?: { code: string; message: string };
+        }) => void
+      ) => {
+        try {
+          if (!payload || !payload.auctionId) {
+            throw new AppError("auctionId is required", 400, "BAD_REQUEST");
+          }
+
+          const authz = await resolveAuctionAuthorization(user, payload.auctionId);
+          if (!authz) {
+            throw new AppError("Forbidden or auction not found", 403, "FORBIDDEN");
+          }
+
+          const parsedInput = placeBidSchema.parse({
+            teamId: payload.teamId,
+            lotId: payload.lotId,
+            expectedCurrentBid: payload.expectedCurrentBid,
+            amount: payload.amount,
+          });
+
+          const result = await placeBid({
+            leagueId: authz.leagueId,
+            auctionId: payload.auctionId,
+            user: { userId: user.userId, role: user.role },
+            leagueRole: authz.leagueRole,
+            input: parsedInput,
+          });
+
+          broadcastBidPlaced(payload.auctionId, result);
+          ack?.({ success: true, data: result });
+        } catch (err) {
+          const errorPayload =
+            err instanceof AppError
+              ? { code: err.code, message: err.message }
+              : {
+                  code: "BID_REJECTED",
+                  message: err instanceof Error ? err.message : "Bid rejected",
+                };
+
+          socket.emit("bid:rejected", {
+            auctionId: payload?.auctionId,
+            ...errorPayload,
+          });
+          ack?.({ success: false, error: errorPayload });
+        }
+      }
+    );
   });
 
   ioInstance = io;
