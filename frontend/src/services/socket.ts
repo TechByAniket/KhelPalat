@@ -1,0 +1,37 @@
+import { io, Socket } from "socket.io-client";
+import { getStoredToken } from "./api";
+
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL?.replace(/\/$/, "") || "http://localhost:4000";
+
+let socketInstance: Socket | null = null;
+
+export function createAuctionSocket(tokenOverride?: string): Socket {
+  if (socketInstance) {
+    socketInstance.disconnect();
+  }
+
+  const token = tokenOverride ?? getStoredToken();
+
+  socketInstance = io(SOCKET_URL, {
+    auth: { token },
+    transports: ["websocket", "polling"],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+  });
+
+  return socketInstance;
+}
+
+export function getAuctionSocket(): Socket | null {
+  return socketInstance;
+}
+
+export function disconnectAuctionSocket(): void {
+  if (socketInstance) {
+    socketInstance.disconnect();
+    socketInstance = null;
+  }
+}
