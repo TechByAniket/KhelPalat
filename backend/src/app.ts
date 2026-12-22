@@ -1,6 +1,8 @@
 import cors from "cors";
 import express, { Request, Response } from "express";
 import helmet from "helmet";
+import { env } from "./config/env";
+import { checkDatabaseConnection } from "./config/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 
 const app = express();
@@ -8,18 +10,21 @@ const app = express();
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.FRONTEND_ORIGIN || "http://localhost:5173",
+    origin: env.FRONTEND_ORIGIN,
     credentials: true,
   })
 );
 app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true }));
 
-app.get("/health", (_req: Request, res: Response) => {
-  res.status(200).json({
-    success: true,
-    status: "ok",
+app.get("/health", async (_req: Request, res: Response) => {
+  const dbConnected = await checkDatabaseConnection();
+
+  res.status(dbConnected ? 200 : 503).json({
+    success: dbConnected,
+    status: dbConnected ? "ok" : "degraded",
     service: "khelpalat-backend",
+    database: dbConnected ? "connected" : "disconnected",
     timestamp: new Date().toISOString(),
   });
 });

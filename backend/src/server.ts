@@ -1,21 +1,21 @@
-import "dotenv/config";
 import http from "node:http";
 import app from "./app";
-
-const PORT = Number(process.env.PORT) || 4000;
+import { env } from "./config/env";
+import { prisma } from "./config/prisma";
 
 const server = http.createServer(app);
 
-server.listen(PORT, () => {
-  console.log(`KhelPalat backend server running on port ${PORT}`);
+server.listen(env.PORT, () => {
+  console.log(`KhelPalat backend server running on port ${env.PORT} (${env.NODE_ENV})`);
 });
 
-function shutdown(signal: string): void {
+async function shutdown(signal: string): Promise<void> {
   console.log(`Received ${signal}. Shutting down server...`);
-  server.close(() => {
+  server.close(async () => {
+    await prisma.$disconnect();
     process.exit(0);
   });
 }
 
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
