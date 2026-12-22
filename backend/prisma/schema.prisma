@@ -6,3 +6,264 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum UserRole {
+  ADMIN
+  AUCTIONEER
+  TEAM_OWNER
+  VIEWER
+}
+
+enum LeagueStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum LeagueRole {
+  ADMIN
+  AUCTIONEER
+  TEAM_OWNER
+  VIEWER
+}
+
+enum PlayerStatus {
+  AVAILABLE
+  IN_AUCTION
+  SOLD
+  UNSOLD
+}
+
+enum BiddingMode {
+  TEAM_OWNER
+  AUCTIONEER
+}
+
+enum AuctionStatus {
+  DRAFT
+  LIVE
+  PAUSED
+  COMPLETED
+}
+
+enum LotStatus {
+  PENDING
+  ACTIVE
+  SOLD
+  UNSOLD
+  SKIPPED
+}
+
+enum TransactionType {
+  INITIAL_PURSE
+  PLAYER_PURCHASE
+  REFUND
+  ADJUSTMENT
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  email     String   @unique
+  password  String
+  role      UserRole @default(VIEWER)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  createdLeagues    League[]       @relation("LeagueCreator")
+  leagueMemberships LeagueMember[]
+  ownedTeams        Team[]         @relation("TeamOwner")
+  teamMemberships   TeamMember[]
+  placedBids        Bid[]          @relation("BidPlacedBy")
+
+  @@map("users")
+}
+
+model League {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  season      String?
+  description String?
+  status      LeagueStatus @default(DRAFT)
+  createdBy   String       @map("created_by") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  creator  User           @relation("LeagueCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  members  LeagueMember[]
+  teams    Team[]
+  players  Player[]
+  auctions Auction[]
+
+  @@index([createdBy])
+  @@map("leagues")
+}
+
+model LeagueMember {
+  id        String     @id @default(uuid()) @db.Uuid
+  leagueId  String     @map("league_id") @db.Uuid
+  userId    String     @map("user_id") @db.Uuid
+  role      LeagueRole
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  league League @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([leagueId, userId])
+  @@index([userId])
+  @@map("league_members")
+}
+
+model Team {
+  id             String   @id @default(uuid()) @db.Uuid
+  leagueId       String   @map("league_id") @db.Uuid
+  name           String
+  shortName      String?  @map("short_name")
+  ownerId        String?  @map("owner_id") @db.Uuid
+  initialPurse   BigInt   @map("initial_purse")
+  remainingPurse BigInt   @map("remaining_purse")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  league          League            @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  owner           User?             @relation("TeamOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  members         TeamMember[]
+  acquiredPlayers Player[]          @relation("PlayerSoldToTeam")
+  highestBidLots  AuctionLot[]      @relation("LotHighestBidTeam")
+  wonLots         AuctionLot[]      @relation("LotWinningTeam")
+  bids            Bid[]
+  transactions    TeamTransaction[]
+
+  @@unique([leagueId, name])
+  @@index([leagueId])
+  @@index([ownerId])
+  @@map("teams")
+}
+
+model TeamMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  teamId    String   @map("team_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+model Player {
+  id           String       @id @default(uuid()) @db.Uuid
+  leagueId     String       @map("league_id") @db.Uuid
+  name         String
+  category     String?
+  role         String
+  basePrice    BigInt       @map("base_price")
+  soldPrice    BigInt?      @map("sold_price")
+  soldToTeamId String?      @map("sold_to_team_id") @db.Uuid
+  statistics   Json?
+  imageUrl     String?      @map("image_url")
+  status       PlayerStatus @default(AVAILABLE)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  league      League       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  soldToTeam  Team?        @relation("PlayerSoldToTeam", fields: [soldToTeamId], references: [id], onDelete: SetNull)
+  auctionLots AuctionLot[]
+
+  @@index([leagueId, status])
+  @@index([soldToTeamId])
+  @@map("players")
+}
+
+model Auction {
+  id               String        @id @default(uuid()) @db.Uuid
+  leagueId         String        @map("league_id") @db.Uuid
+  name             String
+  biddingMode      BiddingMode   @map("bidding_mode")
+  status           AuctionStatus @default(DRAFT)
+  currentLotId     String?       @unique @map("current_lot_id") @db.Uuid
+  bidIncrement     BigInt        @map("bid_increment")
+  timerSeconds     Int           @map("timer_seconds")
+  extensionSeconds Int           @map("extension_seconds")
+  minSquadSize     Int?          @map("min_squad_size")
+  maxSquadSize     Int?          @map("max_squad_size")
+  startedAt        DateTime?     @map("started_at")
+  endedAt          DateTime?     @map("ended_at")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  league     League       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  currentLot AuctionLot?  @relation("CurrentAuctionLot", fields: [currentLotId], references: [id], onDelete: SetNull)
+  lots       AuctionLot[] @relation("AuctionLots")
+
+  @@index([leagueId])
+  @@map("auctions")
+}
+
+model AuctionLot {
+  id                String    @id @default(uuid()) @db.Uuid
+  auctionId         String    @map("auction_id") @db.Uuid
+  playerId          String    @map("player_id") @db.Uuid
+  lotNumber         Int       @map("lot_number")
+  status            LotStatus @default(PENDING)
+  basePrice         BigInt    @map("base_price")
+  currentBid        BigInt    @default(0) @map("current_bid")
+  highestBidTeamId  String?   @map("highest_bid_team_id") @db.Uuid
+  winningTeamId     String?   @map("winning_team_id") @db.Uuid
+  finalPrice        BigInt?   @map("final_price")
+  deadlineAt        DateTime? @map("deadline_at")
+  pausedRemainingMs Int?      @map("paused_remaining_ms")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  auction        Auction           @relation("AuctionLots", fields: [auctionId], references: [id], onDelete: Cascade)
+  activeIn       Auction?          @relation("CurrentAuctionLot")
+  player         Player            @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  highestBidTeam Team?             @relation("LotHighestBidTeam", fields: [highestBidTeamId], references: [id], onDelete: SetNull)
+  winningTeam    Team?             @relation("LotWinningTeam", fields: [winningTeamId], references: [id], onDelete: SetNull)
+  bids           Bid[]
+  transactions   TeamTransaction[]
+
+  @@unique([auctionId, lotNumber])
+  @@index([auctionId, status])
+  @@index([playerId])
+  @@map("auction_lots")
+}
+
+model Bid {
+  id           String   @id @default(uuid()) @db.Uuid
+  auctionLotId String   @map("auction_lot_id") @db.Uuid
+  teamId       String   @map("team_id") @db.Uuid
+  amount       BigInt
+  placedBy     String   @map("placed_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  auctionLot   AuctionLot @relation(fields: [auctionLotId], references: [id], onDelete: Cascade)
+  team         Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  placedByUser User       @relation("BidPlacedBy", fields: [placedBy], references: [id], onDelete: Restrict)
+
+  @@index([auctionLotId, createdAt])
+  @@index([teamId])
+  @@map("bids")
+}
+
+model TeamTransaction {
+  id              String          @id @default(uuid()) @db.Uuid
+  teamId          String          @map("team_id") @db.Uuid
+  auctionLotId    String?         @map("auction_lot_id") @db.Uuid
+  amount          BigInt
+  transactionType TransactionType @map("transaction_type")
+  description     String?
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  team       Team        @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  auctionLot AuctionLot? @relation(fields: [auctionLotId], references: [id], onDelete: SetNull)
+
+  @@index([teamId, createdAt])
+  @@index([auctionLotId])
+  @@map("team_transactions")
+}
