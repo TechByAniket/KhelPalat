@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { env } from "./config/env";
 import { checkDatabaseConnection } from "./config/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
+import authRouter from "./modules/auth/auth.routes";
 
 const app = express();
 
@@ -28,6 +29,8 @@ app.get("/health", async (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+app.use("/api/auth", authRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
