@@ -11,6 +11,11 @@ import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
 import { PlaceBidInput } from "./auctions.validation";
+import {
+  clearAuctionTimer,
+  registerTimerExpirationHandler,
+  scheduleLotTimer,
+} from "./timerManager";
 
 export const liveLotInclude = {
   player: {
@@ -113,7 +118,7 @@ export async function getLiveAuctionState(leagueId: string, auctionId: string) {
 }
 
 export async function startAuction(leagueId: string, auctionId: string) {
-  await prisma.$transaction(async (tx) => {
+  const scheduled = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
     `;
@@ -181,7 +186,11 @@ export async function startAuction(leagueId: string, auctionId: string) {
         startedAt: auction.startedAt ?? new Date(),
       },
     });
+
+    return { lotId: firstLot.id, deadlineAt };
   });
+
+  scheduleLotTimer(auctionId, scheduled.lotId, scheduled.deadlineAt);
 
   return getLiveAuctionState(leagueId, auctionId);
 }
@@ -230,11 +239,13 @@ export async function pauseAuction(leagueId: string, auctionId: string) {
     });
   });
 
+  clearAuctionTimer(auctionId);
+
   return getLiveAuctionState(leagueId, auctionId);
 }
 
 export async function resumeAuction(leagueId: string, auctionId: string) {
-  await prisma.$transaction(async (tx) => {
+  const scheduled = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
     `;
@@ -251,6 +262,8 @@ export async function resumeAuction(leagueId: string, auctionId: string) {
       throw new AppError("Only paused auctions can be resumed", 400, "AUCTION_NOT_PAUSED");
     }
 
+    let resumedTimer: { lotId: string; deadlineAt: Date } | null = null;
+
     if (auction.currentLotId) {
       const activeLot = await tx.auctionLot.findUnique({
         where: { id: auction.currentLotId },
@@ -262,13 +275,17 @@ export async function resumeAuction(leagueId: string, auctionId: string) {
             ? activeLot.pausedRemainingMs
             : auction.timerSeconds * 1000;
 
+        const deadlineAt = new Date(Date.now() + remainingMs);
+
         await tx.auctionLot.update({
           where: { id: activeLot.id },
           data: {
-            deadlineAt: new Date(Date.now() + remainingMs),
+            deadlineAt,
             pausedRemainingMs: null,
           },
         });
+
+        resumedTimer = { lotId: activeLot.id, deadlineAt };
       }
     }
 
@@ -276,13 +293,19 @@ export async function resumeAuction(leagueId: string, auctionId: string) {
       where: { id: auction.id },
       data: { status: AuctionStatus.LIVE },
     });
+
+    return resumedTimer;
   });
+
+  if (scheduled) {
+    scheduleLotTimer(auctionId, scheduled.lotId, scheduled.deadlineAt);
+  }
 
   return getLiveAuctionState(leagueId, auctionId);
 }
 
 export async function activateNextLot(leagueId: string, auctionId: string) {
-  await prisma.$transaction(async (tx) => {
+  const scheduled = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
     `;
@@ -331,7 +354,7 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
           endedAt: new Date(),
         },
       });
-      return;
+      return null;
     }
 
     const deadlineAt = new Date(Date.now() + auction.timerSeconds * 1000);
@@ -356,7 +379,15 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
       where: { id: auction.id },
       data: { currentLotId: nextLot.id },
     });
+
+    return { lotId: nextLot.id, deadlineAt };
   });
+
+  if (scheduled) {
+    scheduleLotTimer(auctionId, scheduled.lotId, scheduled.deadlineAt);
+  } else {
+    clearAuctionTimer(auctionId);
+  }
 
   return getLiveAuctionState(leagueId, auctionId);
 }
@@ -598,15 +629,33 @@ export async function placeBid(params: {
         },
       });
 
+      let nextDeadlineAt = lot.deadlineAt;
+      let timerExtended = false;
+
+      if (auction.extensionSeconds > 0 && lot.deadlineAt) {
+        const remainingMs = lot.deadlineAt.getTime() - Date.now();
+        const extensionMs = auction.extensionSeconds * 1000;
+        if (remainingMs < extensionMs) {
+          nextDeadlineAt = new Date(Date.now() + extensionMs);
+          timerExtended = true;
+        }
+      }
+
       await tx.auctionLot.update({
         where: { id: lot.id },
         data: {
           currentBid: bidAmount,
           highestBidTeamId: team.id,
+          ...(timerExtended ? { deadlineAt: nextDeadlineAt } : {}),
         },
       });
 
-      return bid;
+      return {
+        bid,
+        lotId: lot.id,
+        deadlineAt: nextDeadlineAt,
+        timerExtended,
+      };
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -614,10 +663,15 @@ export async function placeBid(params: {
     }
   );
 
+  if (bidResult.timerExtended && bidResult.deadlineAt) {
+    scheduleLotTimer(auctionId, bidResult.lotId, bidResult.deadlineAt);
+  }
+
   const state = await getLiveAuctionState(leagueId, auctionId);
 
   return serializeJson({
-    bid: bidResult,
+    bid: bidResult.bid,
+    timerExtended: bidResult.timerExtended,
     ...state,
   });
 }
@@ -653,3 +707,36 @@ export async function listAuctionBids(leagueId: string, auctionId: string) {
 
   return serializeJson(bids);
 }
+
+registerTimerExpirationHandler(async (auctionId, lotId) => {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM auctions WHERE id = ${auctionId}::uuid FOR UPDATE
+    `;
+
+    const auction = await tx.auction.findUnique({
+      where: { id: auctionId },
+    });
+
+    if (!auction || auction.status !== AuctionStatus.LIVE || auction.currentLotId !== lotId) {
+      return;
+    }
+
+    await tx.$queryRaw`
+      SELECT id FROM auction_lots WHERE id = ${lotId}::uuid FOR UPDATE
+    `;
+
+    const lot = await tx.auctionLot.findUnique({
+      where: { id: lotId },
+    });
+
+    if (!lot || lot.status !== LotStatus.ACTIVE || !lot.deadlineAt) {
+      return;
+    }
+
+    if (lot.deadlineAt.getTime() > Date.now()) {
+      scheduleLotTimer(auctionId, lot.id, lot.deadlineAt);
+      return;
+    }
+  });
+});
