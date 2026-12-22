@@ -73,6 +73,11 @@ export const reorderLotsSchema = z.object({
 export const placeBidSchema = z.object({
   teamId: z.string().uuid("Invalid team ID").optional(),
   lotId: z.string().uuid("Invalid lot ID").optional(),
+  expectedCurrentBid: z.coerce
+    .number()
+    .int("expectedCurrentBid must be a whole number")
+    .nonnegative("expectedCurrentBid must be 0 or greater")
+    .optional(),
   amount: z.coerce
     .number()
     .int("Bid amount must be a whole number")

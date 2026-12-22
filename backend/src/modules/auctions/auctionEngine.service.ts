@@ -456,127 +456,163 @@ export async function placeBid(params: {
 }) {
   const { leagueId, auctionId, user, leagueRole, input } = params;
 
-  const bidResult = await prisma.$transaction(async (tx) => {
-    const auction = await tx.auction.findFirst({
-      where: { id: auctionId, leagueId },
-    });
+  const bidResult = await prisma.$transaction(
+    async (tx) => {
+      // Lock auction row first to serialize bid placement against pause/finalization/lot transitions
+      const lockedAuctions = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      `;
 
-    if (!auction) {
-      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
-    }
+      if (lockedAuctions.length === 0) {
+        throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+      }
 
-    if (auction.status !== AuctionStatus.LIVE) {
-      throw new AppError(
-        "Bids can only be placed while the auction is live",
-        400,
-        "AUCTION_NOT_LIVE"
-      );
-    }
-
-    if (!auction.currentLotId) {
-      throw new AppError("No active player lot to bid on", 400, "NO_ACTIVE_LOT");
-    }
-
-    if (input.lotId && input.lotId !== auction.currentLotId) {
-      throw new AppError("Active player lot has changed", 409, "STALE_LOT");
-    }
-
-    const lot = await tx.auctionLot.findUnique({
-      where: { id: auction.currentLotId },
-    });
-
-    if (!lot || lot.status !== LotStatus.ACTIVE) {
-      throw new AppError("Active lot is not open for bidding", 400, "LOT_NOT_ACTIVE");
-    }
-
-    if (lot.deadlineAt && lot.deadlineAt.getTime() <= Date.now()) {
-      throw new AppError(
-        "Bidding timer has expired for the current lot",
-        400,
-        "BID_DEADLINE_EXPIRED"
-      );
-    }
-
-    const team = await resolveBiddingTeam(tx, {
-      leagueId,
-      biddingMode: auction.biddingMode,
-      user,
-      leagueRole,
-      requestedTeamId: input.teamId,
-    });
-
-    if (lot.highestBidTeamId === team.id) {
-      throw new AppError(
-        "This team already holds the highest bid",
-        400,
-        "ALREADY_HIGHEST_BIDDER"
-      );
-    }
-
-    const minRequiredBid =
-      lot.currentBid === 0n
-        ? lot.basePrice
-        : lot.currentBid + auction.bidIncrement;
-
-    const bidAmount =
-      input.amount !== undefined ? BigInt(input.amount) : minRequiredBid;
-
-    if (bidAmount < minRequiredBid) {
-      throw new AppError(
-        `Bid must be at least ${minRequiredBid.toString()}`,
-        400,
-        "BID_TOO_LOW"
-      );
-    }
-
-    if (bidAmount > team.remainingPurse) {
-      throw new AppError(
-        "Bid exceeds team's remaining purse",
-        400,
-        "INSUFFICIENT_PURSE"
-      );
-    }
-
-    if (auction.maxSquadSize !== null) {
-      const currentSquadSize = await tx.player.count({
-        where: { soldToTeamId: team.id },
+      const auction = await tx.auction.findFirstOrThrow({
+        where: { id: auctionId, leagueId },
       });
-      if (currentSquadSize >= auction.maxSquadSize) {
+
+      if (auction.status !== AuctionStatus.LIVE) {
         throw new AppError(
-          "Team has reached the maximum squad size",
+          "Bids can only be placed while the auction is live",
           400,
-          "MAX_SQUAD_SIZE_REACHED"
+          "AUCTION_NOT_LIVE"
         );
       }
+
+      if (!auction.currentLotId) {
+        throw new AppError("No active player lot to bid on", 400, "NO_ACTIVE_LOT");
+      }
+
+      if (input.lotId && input.lotId !== auction.currentLotId) {
+        throw new AppError("Active player lot has changed", 409, "STALE_LOT");
+      }
+
+      // Lock active lot row before evaluating currentBid, highestBidTeamId, and deadlineAt
+      await tx.$queryRaw`
+        SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
+      `;
+
+      const lot = await tx.auctionLot.findUnique({
+        where: { id: auction.currentLotId },
+      });
+
+      if (!lot || lot.status !== LotStatus.ACTIVE) {
+        throw new AppError("Active lot is not open for bidding", 400, "LOT_NOT_ACTIVE");
+      }
+
+      if (
+        input.expectedCurrentBid !== undefined &&
+        lot.currentBid !== BigInt(input.expectedCurrentBid)
+      ) {
+        throw new AppError(
+          "Current bid changed before your request arrived",
+          409,
+          "BID_CONFLICT"
+        );
+      }
+
+      if (lot.deadlineAt && lot.deadlineAt.getTime() <= Date.now()) {
+        throw new AppError(
+          "Bidding timer has expired for the current lot",
+          400,
+          "BID_DEADLINE_EXPIRED"
+        );
+      }
+
+      const candidateTeam = await resolveBiddingTeam(tx, {
+        leagueId,
+        biddingMode: auction.biddingMode,
+        user,
+        leagueRole,
+        requestedTeamId: input.teamId,
+      });
+
+      // Lock team row before reading authoritative purse & squad count
+      await tx.$queryRaw`
+        SELECT id FROM teams WHERE id = ${candidateTeam.id}::uuid FOR UPDATE
+      `;
+
+      const team = await tx.team.findUniqueOrThrow({
+        where: { id: candidateTeam.id },
+      });
+
+      if (lot.highestBidTeamId === team.id) {
+        throw new AppError(
+          "This team already holds the highest bid",
+          400,
+          "ALREADY_HIGHEST_BIDDER"
+        );
+      }
+
+      const minRequiredBid =
+        lot.currentBid === 0n
+          ? lot.basePrice
+          : lot.currentBid + auction.bidIncrement;
+
+      const bidAmount =
+        input.amount !== undefined ? BigInt(input.amount) : minRequiredBid;
+
+      if (bidAmount < minRequiredBid) {
+        throw new AppError(
+          `Bid must be at least ${minRequiredBid.toString()}`,
+          400,
+          "BID_TOO_LOW"
+        );
+      }
+
+      if (bidAmount > team.remainingPurse) {
+        throw new AppError(
+          "Bid exceeds team's remaining purse",
+          400,
+          "INSUFFICIENT_PURSE"
+        );
+      }
+
+      if (auction.maxSquadSize !== null) {
+        const currentSquadSize = await tx.player.count({
+          where: { soldToTeamId: team.id },
+        });
+        if (currentSquadSize >= auction.maxSquadSize) {
+          throw new AppError(
+            "Team has reached the maximum squad size",
+            400,
+            "MAX_SQUAD_SIZE_REACHED"
+          );
+        }
+      }
+
+      const bid = await tx.bid.create({
+        data: {
+          auctionLotId: lot.id,
+          teamId: team.id,
+          amount: bidAmount,
+          placedBy: user.userId,
+        },
+        include: {
+          team: {
+            select: { id: true, name: true, shortName: true },
+          },
+          placedByUser: {
+            select: { id: true, name: true, role: true },
+          },
+        },
+      });
+
+      await tx.auctionLot.update({
+        where: { id: lot.id },
+        data: {
+          currentBid: bidAmount,
+          highestBidTeamId: team.id,
+        },
+      });
+
+      return bid;
+    },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      timeout: 10000,
     }
-
-    const bid = await tx.bid.create({
-      data: {
-        auctionLotId: lot.id,
-        teamId: team.id,
-        amount: bidAmount,
-        placedBy: user.userId,
-      },
-      include: {
-        team: {
-          select: { id: true, name: true, shortName: true },
-        },
-        placedByUser: {
-          select: { id: true, name: true, role: true },
-        },
-      },
-    });
-
-    await tx.auctionLot.update({
-      where: { id: lot.id },
-      data: {
-        currentBid: bidAmount,
-        highestBidTeamId: team.id,
-      },
-    });
-
-    return bid;
-  });
+  );
 
   const state = await getLiveAuctionState(leagueId, auctionId);
 
