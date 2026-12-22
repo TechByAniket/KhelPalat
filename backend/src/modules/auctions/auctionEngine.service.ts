@@ -1,7 +1,16 @@
-import { AuctionStatus, LotStatus, PlayerStatus, Prisma } from "@prisma/client";
+import {
+  AuctionStatus,
+  BiddingMode,
+  LeagueRole,
+  LotStatus,
+  PlayerStatus,
+  Prisma,
+  UserRole,
+} from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
+import { PlaceBidInput } from "./auctions.validation";
 
 export const liveLotInclude = {
   player: {
@@ -92,10 +101,8 @@ export async function getLiveAuctionState(leagueId: string, auctionId: string) {
     orderBy: { name: "asc" },
   });
 
-  const serverTime = new Date().toISOString();
-
   return serializeJson({
-    serverTime,
+    serverTime: new Date().toISOString(),
     auction,
     teams: teams.map((t) => ({
       ...t,
@@ -352,4 +359,261 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
   });
 
   return getLiveAuctionState(leagueId, auctionId);
+}
+
+async function resolveBiddingTeam(
+  tx: Prisma.TransactionClient,
+  params: {
+    leagueId: string;
+    biddingMode: BiddingMode;
+    user: { userId: string; role: UserRole };
+    leagueRole?: LeagueRole;
+    requestedTeamId?: string;
+  }
+) {
+  const { leagueId, biddingMode, user, leagueRole, requestedTeamId } = params;
+
+  if (biddingMode === BiddingMode.AUCTIONEER) {
+    const canActAsAuctioneer =
+      user.role === UserRole.ADMIN ||
+      leagueRole === LeagueRole.ADMIN ||
+      leagueRole === LeagueRole.AUCTIONEER;
+
+    if (!canActAsAuctioneer) {
+      throw new AppError(
+        "Only an auctioneer or league admin can submit bids in AUCTIONEER mode",
+        403,
+        "AUCTIONEER_ONLY"
+      );
+    }
+
+    if (!requestedTeamId) {
+      throw new AppError(
+        "teamId is required in AUCTIONEER bidding mode",
+        400,
+        "TEAM_ID_REQUIRED"
+      );
+    }
+
+    const team = await tx.team.findFirst({
+      where: { id: requestedTeamId, leagueId },
+    });
+
+    if (!team) {
+      throw new AppError("Team not found in this league", 404, "TEAM_NOT_FOUND");
+    }
+
+    return team;
+  }
+
+  const ownedTeams = await tx.team.findMany({
+    where: {
+      leagueId,
+      OR: [
+        { ownerId: user.userId },
+        { members: { some: { userId: user.userId } } },
+      ],
+    },
+  });
+
+  if (ownedTeams.length === 0) {
+    throw new AppError(
+      "Only assigned team owners can place bids in TEAM_OWNER mode",
+      403,
+      "TEAM_OWNER_REQUIRED"
+    );
+  }
+
+  if (requestedTeamId) {
+    const matched = ownedTeams.find((t) => t.id === requestedTeamId);
+    if (!matched) {
+      throw new AppError(
+        "You can only place bids for your own team",
+        403,
+        "FORBIDDEN_TEAM"
+      );
+    }
+    return matched;
+  }
+
+  if (ownedTeams.length > 1) {
+    throw new AppError(
+      "Specify teamId because you belong to multiple teams in this league",
+      400,
+      "TEAM_ID_REQUIRED"
+    );
+  }
+
+  return ownedTeams[0];
+}
+
+export async function placeBid(params: {
+  leagueId: string;
+  auctionId: string;
+  user: { userId: string; role: UserRole };
+  leagueRole?: LeagueRole;
+  input: PlaceBidInput;
+}) {
+  const { leagueId, auctionId, user, leagueRole, input } = params;
+
+  const bidResult = await prisma.$transaction(async (tx) => {
+    const auction = await tx.auction.findFirst({
+      where: { id: auctionId, leagueId },
+    });
+
+    if (!auction) {
+      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+    }
+
+    if (auction.status !== AuctionStatus.LIVE) {
+      throw new AppError(
+        "Bids can only be placed while the auction is live",
+        400,
+        "AUCTION_NOT_LIVE"
+      );
+    }
+
+    if (!auction.currentLotId) {
+      throw new AppError("No active player lot to bid on", 400, "NO_ACTIVE_LOT");
+    }
+
+    if (input.lotId && input.lotId !== auction.currentLotId) {
+      throw new AppError("Active player lot has changed", 409, "STALE_LOT");
+    }
+
+    const lot = await tx.auctionLot.findUnique({
+      where: { id: auction.currentLotId },
+    });
+
+    if (!lot || lot.status !== LotStatus.ACTIVE) {
+      throw new AppError("Active lot is not open for bidding", 400, "LOT_NOT_ACTIVE");
+    }
+
+    if (lot.deadlineAt && lot.deadlineAt.getTime() <= Date.now()) {
+      throw new AppError(
+        "Bidding timer has expired for the current lot",
+        400,
+        "BID_DEADLINE_EXPIRED"
+      );
+    }
+
+    const team = await resolveBiddingTeam(tx, {
+      leagueId,
+      biddingMode: auction.biddingMode,
+      user,
+      leagueRole,
+      requestedTeamId: input.teamId,
+    });
+
+    if (lot.highestBidTeamId === team.id) {
+      throw new AppError(
+        "This team already holds the highest bid",
+        400,
+        "ALREADY_HIGHEST_BIDDER"
+      );
+    }
+
+    const minRequiredBid =
+      lot.currentBid === 0n
+        ? lot.basePrice
+        : lot.currentBid + auction.bidIncrement;
+
+    const bidAmount =
+      input.amount !== undefined ? BigInt(input.amount) : minRequiredBid;
+
+    if (bidAmount < minRequiredBid) {
+      throw new AppError(
+        `Bid must be at least ${minRequiredBid.toString()}`,
+        400,
+        "BID_TOO_LOW"
+      );
+    }
+
+    if (bidAmount > team.remainingPurse) {
+      throw new AppError(
+        "Bid exceeds team's remaining purse",
+        400,
+        "INSUFFICIENT_PURSE"
+      );
+    }
+
+    if (auction.maxSquadSize !== null) {
+      const currentSquadSize = await tx.player.count({
+        where: { soldToTeamId: team.id },
+      });
+      if (currentSquadSize >= auction.maxSquadSize) {
+        throw new AppError(
+          "Team has reached the maximum squad size",
+          400,
+          "MAX_SQUAD_SIZE_REACHED"
+        );
+      }
+    }
+
+    const bid = await tx.bid.create({
+      data: {
+        auctionLotId: lot.id,
+        teamId: team.id,
+        amount: bidAmount,
+        placedBy: user.userId,
+      },
+      include: {
+        team: {
+          select: { id: true, name: true, shortName: true },
+        },
+        placedByUser: {
+          select: { id: true, name: true, role: true },
+        },
+      },
+    });
+
+    await tx.auctionLot.update({
+      where: { id: lot.id },
+      data: {
+        currentBid: bidAmount,
+        highestBidTeamId: team.id,
+      },
+    });
+
+    return bid;
+  });
+
+  const state = await getLiveAuctionState(leagueId, auctionId);
+
+  return serializeJson({
+    bid: bidResult,
+    ...state,
+  });
+}
+
+export async function listAuctionBids(leagueId: string, auctionId: string) {
+  const auction = await prisma.auction.findFirst({
+    where: { id: auctionId, leagueId },
+    select: { id: true },
+  });
+
+  if (!auction) {
+    throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+  }
+
+  const bids = await prisma.bid.findMany({
+    where: {
+      auctionLot: { auctionId },
+    },
+    include: {
+      team: { select: { id: true, name: true, shortName: true } },
+      placedByUser: { select: { id: true, name: true, role: true } },
+      auctionLot: {
+        select: {
+          id: true,
+          lotNumber: true,
+          player: { select: { id: true, name: true, role: true } },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+
+  return serializeJson(bids);
 }

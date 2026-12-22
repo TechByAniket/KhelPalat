@@ -1,8 +1,11 @@
 import { NextFunction, Request, Response } from "express";
+import { AppError } from "../../utils/errors";
 import {
   activateNextLot,
   getLiveAuctionState,
+  listAuctionBids,
   pauseAuction,
+  placeBid,
   resumeAuction,
   startAuction,
 } from "./auctionEngine.service";
@@ -20,6 +23,7 @@ import {
 import {
   AddAuctionLotsInput,
   CreateAuctionInput,
+  PlaceBidInput,
   ReorderLotsInput,
   UpdateAuctionInput,
 } from "./auctions.validation";
@@ -278,6 +282,51 @@ export async function activateNextLotHandler(
     res.status(200).json({
       success: true,
       data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function placeBidHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new AppError("Authentication required", 401, "UNAUTHORIZED");
+    }
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const result = await placeBid({
+      leagueId,
+      auctionId,
+      user: req.user,
+      leagueRole: req.leagueRole,
+      input: req.body as PlaceBidInput,
+    });
+    res.status(201).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listAuctionBidsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const bids = await listAuctionBids(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: { bids },
     });
   } catch (err) {
     next(err);

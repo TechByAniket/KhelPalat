@@ -70,7 +70,18 @@ export const reorderLotsSchema = z.object({
   lotIds: z.array(z.string().uuid("Invalid lot ID")).min(1, "lotIds cannot be empty"),
 });
 
+export const placeBidSchema = z.object({
+  teamId: z.string().uuid("Invalid team ID").optional(),
+  lotId: z.string().uuid("Invalid lot ID").optional(),
+  amount: z.coerce
+    .number()
+    .int("Bid amount must be a whole number")
+    .positive("Bid amount must be greater than 0")
+    .optional(),
+});
+
 export type CreateAuctionInput = z.infer<typeof createAuctionSchema>;
 export type UpdateAuctionInput = z.infer<typeof updateAuctionSchema>;
 export type AddAuctionLotsInput = z.infer<typeof addAuctionLotsSchema>;
 export type ReorderLotsInput = z.infer<typeof reorderLotsSchema>;
+export type PlaceBidInput = z.infer<typeof placeBidSchema>;

@@ -11,9 +11,11 @@ import {
   deleteAuctionHandler,
   getAuctionByIdHandler,
   getLiveAuctionStateHandler,
+  listAuctionBidsHandler,
   listAuctionLotsHandler,
   listLeagueAuctionsHandler,
   pauseAuctionHandler,
+  placeBidHandler,
   removeAuctionLotHandler,
   reorderAuctionLotsHandler,
   resumeAuctionHandler,
@@ -25,6 +27,7 @@ import {
   createAuctionSchema,
   leagueAuctionLotParamsSchema,
   leagueAuctionParamsSchema,
+  placeBidSchema,
   reorderLotsSchema,
   updateAuctionSchema,
 } from "./auctions.validation";
@@ -153,6 +156,30 @@ auctionsRouter.post(
   validateParams(leagueAuctionParamsSchema),
   requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
   activateNextLotHandler
+);
+
+auctionsRouter.get(
+  "/:auctionId/bids",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([
+    LeagueRole.ADMIN,
+    LeagueRole.AUCTIONEER,
+    LeagueRole.TEAM_OWNER,
+    LeagueRole.VIEWER,
+  ]),
+  listAuctionBidsHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/bids",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([
+    LeagueRole.ADMIN,
+    LeagueRole.AUCTIONEER,
+    LeagueRole.TEAM_OWNER,
+  ]),
+  validateBody(placeBidSchema),
+  placeBidHandler
 );
 
 export default auctionsRouter;
