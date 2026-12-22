@@ -1,12 +1,10 @@
 import "dotenv/config";
 import http from "node:http";
+import app from "./app";
 
 const PORT = Number(process.env.PORT) || 4000;
 
-const server = http.createServer((_req, res) => {
-  res.writeHead(200, { "Content-Type": "text/plain" });
-  res.end("KhelPalat backend is running\n");
-});
+const server = http.createServer(app);
 
 server.listen(PORT, () => {
   console.log(`KhelPalat backend server running on port ${PORT}`);
