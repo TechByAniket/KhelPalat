@@ -29,22 +29,18 @@ export async function bulkCreatePlayers(
   leagueId: string,
   players: CreatePlayerInput[]
 ) {
-  const created = await prisma.$transaction(
-    players.map((p) =>
-      prisma.player.create({
-        data: {
-          leagueId,
-          name: p.name,
-          category: p.category,
-          role: p.role,
-          basePrice: BigInt(p.basePrice),
-          statistics: p.statistics as Prisma.InputJsonValue | undefined,
-          imageUrl: p.imageUrl ? p.imageUrl : null,
-          status: PlayerStatus.AVAILABLE,
-        },
-      })
-    )
-  );
+  const created = await prisma.player.createManyAndReturn({
+    data: players.map((p) => ({
+      leagueId,
+      name: p.name,
+      category: p.category,
+      role: p.role,
+      basePrice: BigInt(p.basePrice),
+      statistics: p.statistics as Prisma.InputJsonValue | undefined,
+      imageUrl: p.imageUrl ? p.imageUrl : null,
+      status: PlayerStatus.AVAILABLE,
+    })),
+  });
 
   return {
     count: created.length,

@@ -60,55 +60,56 @@ export const liveLotInclude = {
 } satisfies Prisma.AuctionLotInclude;
 
 export async function getLiveAuctionState(leagueId: string, auctionId: string) {
-  const auction = await prisma.auction.findFirst({
-    where: { id: auctionId, leagueId },
-    include: {
-      currentLot: {
-        include: liveLotInclude,
-      },
-      lots: {
-        include: {
-          player: {
-            select: {
-              id: true,
-              name: true,
-              category: true,
-              role: true,
-              basePrice: true,
-              status: true,
+  const [auction, teams] = await Promise.all([
+    prisma.auction.findFirst({
+      where: { id: auctionId, leagueId },
+      include: {
+        currentLot: {
+          include: liveLotInclude,
+        },
+        lots: {
+          include: {
+            player: {
+              select: {
+                id: true,
+                name: true,
+                category: true,
+                role: true,
+                basePrice: true,
+                status: true,
+              },
+            },
+            highestBidTeam: {
+              select: { id: true, name: true, shortName: true },
+            },
+            winningTeam: {
+              select: { id: true, name: true, shortName: true },
             },
           },
-          highestBidTeam: {
-            select: { id: true, name: true, shortName: true },
-          },
-          winningTeam: {
-            select: { id: true, name: true, shortName: true },
-          },
+          orderBy: { lotNumber: "asc" },
         },
-        orderBy: { lotNumber: "asc" },
       },
-    },
-  });
+    }),
+    prisma.team.findMany({
+      where: { leagueId },
+      include: {
+        owner: {
+          select: { id: true, name: true, email: true },
+        },
+        members: {
+          select: { userId: true },
+        },
+        _count: {
+          select: { acquiredPlayers: true },
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+  ]);
 
   if (!auction) {
     throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
   }
-
-  const teams = await prisma.team.findMany({
-    where: { leagueId },
-    include: {
-      owner: {
-        select: { id: true, name: true, email: true },
-      },
-      members: {
-        select: { userId: true },
-      },
-      _count: {
-        select: { acquiredPlayers: true },
-      },
-    },
-    orderBy: { name: "asc" },
-  });
 
   return serializeJson({
     serverTime: new Date().toISOString(),
@@ -1009,85 +1010,91 @@ export async function reauctionUnsoldPlayers(
   auctionId: string,
   playerIds?: string[]
 ) {
-  const createdLots = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`
-      SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
-    `;
+  const createdLots = await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      `;
 
-    const auction = await tx.auction.findFirst({
-      where: { id: auctionId, leagueId },
-    });
+      const auction = await tx.auction.findFirst({
+        where: { id: auctionId, leagueId },
+      });
 
-    if (!auction) {
-      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
-    }
+      if (!auction) {
+        throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+      }
 
-    const activeOrPending = await tx.auctionLot.findMany({
-      where: {
-        auctionId,
-        status: { in: [LotStatus.PENDING, LotStatus.ACTIVE] },
-      },
-      select: { playerId: true },
-    });
-    const busyPlayerIds = new Set(activeOrPending.map((l) => l.playerId));
+      const activeOrPending = await tx.auctionLot.findMany({
+        where: {
+          auctionId,
+          status: { in: [LotStatus.PENDING, LotStatus.ACTIVE] },
+        },
+        select: { playerId: true },
+      });
+      const busyPlayerIds = new Set(activeOrPending.map((l) => l.playerId));
 
-    const unsoldPlayers = await tx.player.findMany({
-      where: {
-        leagueId,
-        status: PlayerStatus.UNSOLD,
-        ...(playerIds ? { id: { in: playerIds } } : {}),
-        id: { notIn: Array.from(busyPlayerIds) },
-      },
-      orderBy: { name: "asc" },
-    });
+      const unsoldPlayers = await tx.player.findMany({
+        where: {
+          leagueId,
+          status: PlayerStatus.UNSOLD,
+          ...(playerIds ? { id: { in: playerIds } } : {}),
+          id: { notIn: Array.from(busyPlayerIds) },
+        },
+        orderBy: { name: "asc" },
+      });
 
-    if (unsoldPlayers.length === 0) {
-      throw new AppError(
-        "No eligible unsold players found to re-auction",
-        400,
-        "NO_UNSOLD_PLAYERS"
-      );
-    }
+      if (unsoldPlayers.length === 0) {
+        throw new AppError(
+          "No eligible unsold players found to re-auction",
+          400,
+          "NO_UNSOLD_PLAYERS"
+        );
+      }
 
-    const maxAgg = await tx.auctionLot.aggregate({
-      where: { auctionId },
-      _max: { lotNumber: true },
-    });
-    let nextLotNumber = (maxAgg._max.lotNumber ?? 0) + 1;
+      const maxAgg = await tx.auctionLot.aggregate({
+        where: { auctionId },
+        _max: { lotNumber: true },
+      });
+      let nextLotNumber = (maxAgg._max.lotNumber ?? 0) + 1;
+      const lotNumbers = unsoldPlayers.map(() => nextLotNumber++);
 
-    const lots = [];
-    for (const player of unsoldPlayers) {
-      await tx.player.update({
-        where: { id: player.id },
+      await tx.player.updateMany({
+        where: { id: { in: unsoldPlayers.map((p) => p.id) } },
         data: { status: PlayerStatus.AVAILABLE },
       });
 
-      const lot = await tx.auctionLot.create({
-        data: {
+      await tx.auctionLot.createMany({
+        data: unsoldPlayers.map((player, index) => ({
           auctionId,
           playerId: player.id,
-          lotNumber: nextLotNumber++,
+          lotNumber: lotNumbers[index],
           status: LotStatus.PENDING,
           basePrice: player.basePrice,
           currentBid: 0n,
+        })),
+      });
+
+      if (auction.status === AuctionStatus.COMPLETED) {
+        await tx.auction.update({
+          where: { id: auction.id },
+          data: {
+            status: AuctionStatus.PAUSED,
+            endedAt: null,
+          },
+        });
+      }
+
+      return tx.auctionLot.findMany({
+        where: {
+          auctionId,
+          lotNumber: { in: lotNumbers },
         },
         include: liveLotInclude,
+        orderBy: { lotNumber: "asc" },
       });
-      lots.push(lot);
-    }
-
-    if (auction.status === AuctionStatus.COMPLETED) {
-      await tx.auction.update({
-        where: { id: auction.id },
-        data: {
-          status: AuctionStatus.PAUSED,
-          endedAt: null,
-        },
-      });
-    }
-
-    return lots;
-  });
+    },
+    { timeout: 15000 }
+  );
 
   const state = await getLiveAuctionState(leagueId, auctionId);
 

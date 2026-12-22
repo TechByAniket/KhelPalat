@@ -1,7 +1,44 @@
+import { UserRole } from "@prisma/client";
 import { NextFunction, Request, Response } from "express";
+import { env } from "../config/env";
 import { prisma } from "../config/prisma";
 import { AppError } from "../utils/errors";
 import { verifyToken } from "../utils/jwt";
+
+interface CachedAuthUser {
+  id: string;
+  email: string;
+  role: UserRole;
+  expiresAt: number;
+}
+
+const USER_CACHE_TTL_MS = 15_000;
+const authUserCache = new Map<string, CachedAuthUser>();
+
+async function resolveAuthenticatedUser(userId: string) {
+  if (env.NODE_ENV !== "test") {
+    const cached = authUserCache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { id: cached.id, email: cached.email, role: cached.role };
+    }
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, role: true },
+  });
+
+  if (user) {
+    authUserCache.set(userId, {
+      ...user,
+      expiresAt: Date.now() + USER_CACHE_TTL_MS,
+    });
+  } else {
+    authUserCache.delete(userId);
+  }
+
+  return user;
+}
 
 function extractBearerToken(authHeader?: string): string | null {
   if (!authHeader) return null;
@@ -22,11 +59,7 @@ export async function authenticate(
     }
 
     const payload = verifyToken(token);
-
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: { id: true, email: true, role: true },
-    });
+    const user = await resolveAuthenticatedUser(payload.userId);
 
     if (!user) {
       throw new AppError("User account no longer exists", 401, "UNAUTHORIZED");
@@ -57,10 +90,7 @@ export async function optionalAuthenticate(
     }
 
     const payload = verifyToken(token);
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: { id: true, email: true, role: true },
-    });
+    const user = await resolveAuthenticatedUser(payload.userId);
 
     if (user) {
       req.user = {

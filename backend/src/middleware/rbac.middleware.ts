@@ -32,24 +32,25 @@ export function requireLeagueRole(allowedRoles: LeagueRole[], leagueIdParam = "l
         throw new AppError(`Missing route parameter: ${leagueIdParam}`, 400, "BAD_REQUEST");
       }
 
-      const league = await prisma.league.findUnique({
-        where: { id: leagueId },
-        select: { id: true, createdBy: true },
-      });
+      const [league, membership] = await Promise.all([
+        prisma.league.findUnique({
+          where: { id: leagueId },
+          select: { id: true, createdBy: true },
+        }),
+        prisma.leagueMember.findUnique({
+          where: {
+            leagueId_userId: {
+              leagueId,
+              userId: req.user.userId,
+            },
+          },
+          select: { role: true },
+        }),
+      ]);
 
       if (!league) {
         throw new AppError("League not found", 404, "LEAGUE_NOT_FOUND");
       }
-
-      const membership = await prisma.leagueMember.findUnique({
-        where: {
-          leagueId_userId: {
-            leagueId,
-            userId: req.user.userId,
-          },
-        },
-        select: { role: true },
-      });
 
       if (membership && allowedRoles.includes(membership.role)) {
         req.leagueRole = membership.role;

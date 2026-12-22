@@ -297,31 +297,38 @@ export async function addPlayersToAuction(
     return [];
   }
 
-  const createdLots = await prisma.$transaction(async (tx) => {
-    const maxAgg = await tx.auctionLot.aggregate({
-      where: { auctionId },
-      _max: { lotNumber: true },
-    });
-    let nextLotNumber = (maxAgg._max.lotNumber ?? 0) + 1;
+  const createdLots = await prisma.$transaction(
+    async (tx) => {
+      const maxAgg = await tx.auctionLot.aggregate({
+        where: { auctionId },
+        _max: { lotNumber: true },
+      });
+      let nextLotNumber = (maxAgg._max.lotNumber ?? 0) + 1;
 
-    const results = [];
-    for (const player of playersToAdd) {
-      const lot = await tx.auctionLot.create({
-        data: {
+      const lotNumbers = playersToAdd.map(() => nextLotNumber++);
+
+      await tx.auctionLot.createMany({
+        data: playersToAdd.map((player, index) => ({
           auctionId,
           playerId: player.id,
-          lotNumber: nextLotNumber++,
+          lotNumber: lotNumbers[index],
           status: LotStatus.PENDING,
           basePrice: player.basePrice,
           currentBid: 0n,
+        })),
+      });
+
+      return tx.auctionLot.findMany({
+        where: {
+          auctionId,
+          lotNumber: { in: lotNumbers },
         },
         include: lotDetailInclude,
+        orderBy: { lotNumber: "asc" },
       });
-      results.push(lot);
-    }
-
-    return results;
-  });
+    },
+    { timeout: 15000 }
+  );
 
   return serializeJson(createdLots);
 }
@@ -374,23 +381,32 @@ export async function reorderAuctionLots(
     .filter((l) => l.status !== LotStatus.PENDING)
     .reduce((max, l) => (l.lotNumber > max ? l.lotNumber : max), 0);
 
-  await prisma.$transaction(async (tx) => {
-    // Phase 1: move pending lots to temporary negative lot numbers to avoid unique collisions
-    for (let i = 0; i < lotIds.length; i++) {
-      await tx.auctionLot.update({
-        where: { id: lotIds[i] },
-        data: { lotNumber: -(i + 1) },
-      });
-    }
+  await prisma.$transaction(
+    async (tx) => {
+      const tempValues = Prisma.join(
+        lotIds.map((id, i) => Prisma.sql`(${id}::uuid, ${-(i + 1)}::int)`)
+      );
+      await tx.$executeRaw`
+        UPDATE auction_lots AS al
+        SET lot_number = v.lot_number, updated_at = NOW()
+        FROM (VALUES ${tempValues}) AS v(id, lot_number)
+        WHERE al.id = v.id AND al.auction_id = ${auctionId}::uuid
+      `;
 
-    // Phase 2: assign final sequential lot numbers
-    for (let i = 0; i < lotIds.length; i++) {
-      await tx.auctionLot.update({
-        where: { id: lotIds[i] },
-        data: { lotNumber: nonPendingMaxLot + i + 1 },
-      });
-    }
-  });
+      const finalValues = Prisma.join(
+        lotIds.map(
+          (id, i) => Prisma.sql`(${id}::uuid, ${nonPendingMaxLot + i + 1}::int)`
+        )
+      );
+      await tx.$executeRaw`
+        UPDATE auction_lots AS al
+        SET lot_number = v.lot_number, updated_at = NOW()
+        FROM (VALUES ${finalValues}) AS v(id, lot_number)
+        WHERE al.id = v.id AND al.auction_id = ${auctionId}::uuid
+      `;
+    },
+    { timeout: 15000 }
+  );
 
   return listAuctionLots(leagueId, auctionId);
 }
