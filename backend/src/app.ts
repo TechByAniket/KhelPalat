@@ -5,6 +5,7 @@ import { env } from "./config/env";
 import { checkDatabaseConnection } from "./config/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import authRouter from "./modules/auth/auth.routes";
+import leaguesRouter from "./modules/leagues/leagues.routes";
 
 const app = express();
 
@@ -31,6 +32,7 @@ app.get("/health", async (_req: Request, res: Response) => {
 });
 
 app.use("/api/auth", authRouter);
+app.use("/api/leagues", leaguesRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

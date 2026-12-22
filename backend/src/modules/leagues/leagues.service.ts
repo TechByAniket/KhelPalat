@@ -1,0 +1,138 @@
+import { LeagueRole, Prisma, UserRole } from "@prisma/client";
+import { prisma } from "../../config/prisma";
+import { AppError } from "../../utils/errors";
+import {
+  CreateLeagueInput,
+  ListLeaguesQuery,
+  UpdateLeagueInput,
+} from "./leagues.validation";
+
+const leagueSummaryInclude = {
+  creator: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  },
+  _count: {
+    select: {
+      members: true,
+      teams: true,
+      players: true,
+      auctions: true,
+    },
+  },
+} satisfies Prisma.LeagueInclude;
+
+export async function createLeague(userId: string, input: CreateLeagueInput) {
+  return prisma.$transaction(async (tx) => {
+    const league = await tx.league.create({
+      data: {
+        name: input.name,
+        season: input.season,
+        description: input.description,
+        createdBy: userId,
+      },
+    });
+
+    await tx.leagueMember.create({
+      data: {
+        leagueId: league.id,
+        userId,
+        role: LeagueRole.ADMIN,
+      },
+    });
+
+    return tx.league.findUniqueOrThrow({
+      where: { id: league.id },
+      include: leagueSummaryInclude,
+    });
+  });
+}
+
+export async function listLeagues(
+  user: { userId: string; role: UserRole },
+  query: ListLeaguesQuery
+) {
+  const where: Prisma.LeagueWhereInput = {};
+
+  if (query.status) {
+    where.status = query.status;
+  }
+
+  if (query.search) {
+    where.OR = [
+      { name: { contains: query.search, mode: "insensitive" } },
+      { season: { contains: query.search, mode: "insensitive" } },
+    ];
+  }
+
+  if (user.role !== UserRole.ADMIN) {
+    where.AND = [
+      {
+        OR: [
+          { createdBy: user.userId },
+          { members: { some: { userId: user.userId } } },
+        ],
+      },
+    ];
+  }
+
+  return prisma.league.findMany({
+    where,
+    include: {
+      ...leagueSummaryInclude,
+      members: {
+        where: { userId: user.userId },
+        select: { role: true },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function getLeagueById(leagueId: string) {
+  const league = await prisma.league.findUnique({
+    where: { id: leagueId },
+    include: leagueSummaryInclude,
+  });
+
+  if (!league) {
+    throw new AppError("League not found", 404, "LEAGUE_NOT_FOUND");
+  }
+
+  return league;
+}
+
+export async function updateLeague(leagueId: string, input: UpdateLeagueInput) {
+  const existing = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new AppError("League not found", 404, "LEAGUE_NOT_FOUND");
+  }
+
+  return prisma.league.update({
+    where: { id: leagueId },
+    data: input,
+    include: leagueSummaryInclude,
+  });
+}
+
+export async function deleteLeague(leagueId: string) {
+  const existing = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new AppError("League not found", 404, "LEAGUE_NOT_FOUND");
+  }
+
+  await prisma.league.delete({
+    where: { id: leagueId },
+  });
+}
