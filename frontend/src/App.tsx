@@ -18,6 +18,7 @@ import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
 import { LeagueDetailPage } from "@/pages/leagues/LeagueDetailPage";
 import { LeaguesPage } from "@/pages/leagues/LeaguesPage";
+import { PlayersPage } from "@/pages/players/PlayersPage";
 import { TeamDetailPage } from "@/pages/teams/TeamDetailPage";
 import { TeamsPage } from "@/pages/teams/TeamsPage";
 
@@ -87,10 +88,7 @@ export function App() {
                   <Route path="/leagues/:leagueId" element={<LeagueDetailPage />} />
                   <Route path="/teams" element={<TeamsPage />} />
                   <Route path="/teams/:teamId" element={<TeamDetailPage />} />
-                  <Route
-                    path="/players"
-                    element={<AuthenticatedWorkspaceStub sectionTitle="Players" />}
-                  />
+                  <Route path="/players" element={<PlayersPage />} />
                   <Route
                     path="/auctions"
                     element={<AuthenticatedWorkspaceStub sectionTitle="Auctions" />}
