@@ -249,3 +249,145 @@ export async function deleteTeam(leagueId: string, teamId: string) {
     where: { id: existing.id },
   });
 }
+
+export async function listLeagueTeams(leagueId: string) {
+  const teams = await prisma.team.findMany({
+    where: { leagueId },
+    include: {
+      ...teamBaseInclude,
+      acquiredPlayers: {
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          category: true,
+          basePrice: true,
+          soldPrice: true,
+        },
+        orderBy: { name: "asc" },
+      },
+    },
+    orderBy: { name: "asc" },
+  });
+
+  return serializeJson(
+    teams.map((team) => ({
+      ...team,
+      squadSize: team._count.acquiredPlayers,
+      spentPurse: team.initialPurse - team.remainingPurse,
+    }))
+  );
+}
+
+export async function getTeamDetails(leagueId: string, teamId: string) {
+  const team = await prisma.team.findFirst({
+    where: { id: teamId, leagueId },
+    include: {
+      league: {
+        select: {
+          id: true,
+          name: true,
+          season: true,
+          status: true,
+        },
+      },
+      owner: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+        },
+      },
+      members: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+      },
+      acquiredPlayers: {
+        select: {
+          id: true,
+          name: true,
+          category: true,
+          role: true,
+          basePrice: true,
+          soldPrice: true,
+          statistics: true,
+          status: true,
+        },
+        orderBy: [{ soldPrice: "desc" }, { name: "asc" }],
+      },
+      transactions: {
+        orderBy: { createdAt: "desc" },
+      },
+      _count: {
+        select: {
+          acquiredPlayers: true,
+          members: true,
+        },
+      },
+    },
+  });
+
+  if (!team) {
+    throw new AppError("Team not found in this league", 404, "TEAM_NOT_FOUND");
+  }
+
+  return serializeJson({
+    ...team,
+    squadSize: team._count.acquiredPlayers,
+    spentPurse: team.initialPurse - team.remainingPurse,
+  });
+}
+
+export async function getMyTeams(userId: string) {
+  const teams = await prisma.team.findMany({
+    where: {
+      OR: [
+        { ownerId: userId },
+        { members: { some: { userId } } },
+      ],
+    },
+    include: {
+      league: {
+        select: {
+          id: true,
+          name: true,
+          season: true,
+          status: true,
+        },
+      },
+      acquiredPlayers: {
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          category: true,
+          basePrice: true,
+          soldPrice: true,
+        },
+        orderBy: { name: "asc" },
+      },
+      _count: {
+        select: {
+          acquiredPlayers: true,
+          members: true,
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return serializeJson(
+    teams.map((team) => ({
+      ...team,
+      squadSize: team._count.acquiredPlayers,
+      spentPurse: team.initialPurse - team.remainingPurse,
+    }))
+  );
+}

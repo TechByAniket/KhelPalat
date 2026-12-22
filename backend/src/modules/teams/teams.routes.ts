@@ -7,6 +7,9 @@ import { leagueIdParamSchema } from "../leagues/leagues.validation";
 import {
   createTeamHandler,
   deleteTeamHandler,
+  getMyTeamsHandler,
+  getTeamDetailsHandler,
+  listLeagueTeamsHandler,
   updateTeamHandler,
 } from "./teams.controller";
 import {
@@ -18,6 +21,30 @@ import {
 const teamsRouter = Router({ mergeParams: true });
 
 teamsRouter.use(authenticate);
+
+teamsRouter.get(
+  "/",
+  validateParams(leagueIdParamSchema),
+  requireLeagueRole([
+    LeagueRole.ADMIN,
+    LeagueRole.AUCTIONEER,
+    LeagueRole.TEAM_OWNER,
+    LeagueRole.VIEWER,
+  ]),
+  listLeagueTeamsHandler
+);
+
+teamsRouter.get(
+  "/:teamId",
+  validateParams(leagueTeamParamsSchema),
+  requireLeagueRole([
+    LeagueRole.ADMIN,
+    LeagueRole.AUCTIONEER,
+    LeagueRole.TEAM_OWNER,
+    LeagueRole.VIEWER,
+  ]),
+  getTeamDetailsHandler
+);
 
 teamsRouter.post(
   "/",
@@ -41,5 +68,9 @@ teamsRouter.delete(
   requireLeagueRole([LeagueRole.ADMIN]),
   deleteTeamHandler
 );
+
+export const myTeamsRouter = Router();
+myTeamsRouter.use(authenticate);
+myTeamsRouter.get("/my-teams", getMyTeamsHandler);
 
 export default teamsRouter;
