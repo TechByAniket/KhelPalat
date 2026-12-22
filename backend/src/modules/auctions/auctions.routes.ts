@@ -5,14 +5,19 @@ import { requireLeagueRole } from "../../middleware/rbac.middleware";
 import { validateBody, validateParams } from "../../middleware/validate.middleware";
 import { leagueIdParamSchema } from "../leagues/leagues.validation";
 import {
+  activateNextLotHandler,
   addPlayersToAuctionHandler,
   createAuctionHandler,
   deleteAuctionHandler,
   getAuctionByIdHandler,
+  getLiveAuctionStateHandler,
   listAuctionLotsHandler,
   listLeagueAuctionsHandler,
+  pauseAuctionHandler,
   removeAuctionLotHandler,
   reorderAuctionLotsHandler,
+  resumeAuctionHandler,
+  startAuctionHandler,
   updateAuctionConfigHandler,
 } from "./auctions.controller";
 import {
@@ -108,6 +113,46 @@ auctionsRouter.delete(
   validateParams(leagueAuctionLotParamsSchema),
   requireLeagueRole([LeagueRole.ADMIN]),
   removeAuctionLotHandler
+);
+
+auctionsRouter.get(
+  "/:auctionId/state",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([
+    LeagueRole.ADMIN,
+    LeagueRole.AUCTIONEER,
+    LeagueRole.TEAM_OWNER,
+    LeagueRole.VIEWER,
+  ]),
+  getLiveAuctionStateHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/start",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  startAuctionHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/pause",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  pauseAuctionHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/resume",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  resumeAuctionHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/next-lot",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  activateNextLotHandler
 );
 
 export default auctionsRouter;

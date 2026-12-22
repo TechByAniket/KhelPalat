@@ -1,5 +1,12 @@
 import { NextFunction, Request, Response } from "express";
 import {
+  activateNextLot,
+  getLiveAuctionState,
+  pauseAuction,
+  resumeAuction,
+  startAuction,
+} from "./auctionEngine.service";
+import {
   addPlayersToAuction,
   createAuction,
   deleteAuction,
@@ -181,6 +188,96 @@ export async function removeAuctionLotHandler(
     res.status(200).json({
       success: true,
       message: "Auction lot removed from queue",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getLiveAuctionStateHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await getLiveAuctionState(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function startAuctionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await startAuction(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function pauseAuctionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await pauseAuction(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resumeAuctionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await resumeAuction(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function activateNextLotHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await activateNextLot(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: state,
     });
   } catch (err) {
     next(err);
