@@ -10,7 +10,9 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { LeagueProvider } from "@/context/LeagueContext";
 import { ThemeProvider } from "@/context/ThemeContext";
+import { AdminDashboardPage } from "@/pages/admin/AdminDashboardPage";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
@@ -64,51 +66,50 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/" element={<HomeRedirect />} />
+          <LeagueProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/" element={<HomeRedirect />} />
 
-              <Route element={<PublicOnlyRoute />}>
-                <Route path="/login" element={<LoginPage />} />
-                <Route path="/register" element={<RegisterPage />} />
-                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              </Route>
+                <Route element={<PublicOnlyRoute />}>
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                </Route>
 
-              <Route element={<ProtectedRoute />}>
-                <Route
-                  path="/dashboard"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="Admin Overview" />}
-                />
-                <Route
-                  path="/leagues"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="Leagues" />}
-                />
-                <Route
-                  path="/teams"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="Teams" />}
-                />
-                <Route
-                  path="/players"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="Players" />}
-                />
-                <Route
-                  path="/auctions"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="Auctions" />}
-                />
-                <Route
-                  path="/my-team"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="My Team" />}
-                />
-                <Route
-                  path="/reports"
-                  element={<AuthenticatedWorkspaceStub sectionTitle="Reports" />}
-                />
-              </Route>
+                <Route element={<ProtectedRoute />}>
+                  <Route path="/dashboard" element={<AdminDashboardPage />} />
+                  <Route
+                    path="/leagues"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Leagues" />}
+                  />
+                  <Route
+                    path="/teams"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Teams" />}
+                  />
+                  <Route
+                    path="/players"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Players" />}
+                  />
+                  <Route
+                    path="/auctions"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Auctions" />}
+                  />
+                  <Route
+                    path="/my-team"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="My Team" />}
+                  />
+                  <Route
+                    path="/reports"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Reports" />}
+                  />
+                </Route>
 
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-          <Toaster richColors position="bottom-right" />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+            <Toaster richColors position="bottom-right" />
+          </LeagueProvider>
         </AuthProvider>
       </ThemeProvider>
     </QueryClientProvider>

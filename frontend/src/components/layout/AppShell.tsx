@@ -19,6 +19,7 @@ import { NavLink } from "react-router-dom";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
+import { useLeague } from "@/context/LeagueContext";
 import { useTheme } from "@/context/ThemeContext";
 import { cn, getInitials } from "@/lib/utils";
 import type { UserRole } from "@/types";
@@ -89,6 +90,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const { user, logout } = useAuth();
+  const { leagues, activeLeagueId, setActiveLeagueId } = useLeague();
 
   const visibleNav = navItems.filter(
     (item) => !item.roles || !user || item.roles.includes(user.role)
@@ -145,6 +147,29 @@ export function AppShell({
         </div>
 
         {renderNavLinks(collapsed)}
+
+        {!collapsed && leagues.length > 0 && (
+          <div className="border-t border-kp-border px-3 py-3">
+            <label
+              htmlFor="sidebar-league-select"
+              className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-kp-text-muted"
+            >
+              Active League
+            </label>
+            <select
+              id="sidebar-league-select"
+              value={activeLeagueId ?? ""}
+              onChange={(e) => setActiveLeagueId(e.target.value || null)}
+              className="h-9 w-full rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-medium text-kp-text focus:outline-none focus:ring-2 focus:ring-kp-border-hover"
+            >
+              {leagues.map((league) => (
+                <option key={league.id} value={league.id}>
+                  {league.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="border-t border-kp-border p-3">
           <div
