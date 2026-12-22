@@ -6,9 +6,6 @@ import {
   ProtectedRoute,
   PublicOnlyRoute,
 } from "@/components/auth/ProtectedRoute";
-import { AppShell } from "@/components/layout/AppShell";
-import { Badge } from "@/components/ui/Badge";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { LeagueProvider } from "@/context/LeagueContext";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -23,6 +20,7 @@ import { RegisterPage } from "@/pages/auth/RegisterPage";
 import { LeagueDetailPage } from "@/pages/leagues/LeagueDetailPage";
 import { LeaguesPage } from "@/pages/leagues/LeaguesPage";
 import { PlayersPage } from "@/pages/players/PlayersPage";
+import { ReportsPage } from "@/pages/reports/ReportsPage";
 import { TeamDetailPage } from "@/pages/teams/TeamDetailPage";
 import { TeamOwnerDashboardPage } from "@/pages/teams/TeamOwnerDashboardPage";
 import { TeamsPage } from "@/pages/teams/TeamsPage";
@@ -43,32 +41,6 @@ function HomeRedirect() {
     return <Navigate to="/login" replace />;
   }
   return <Navigate to={getDefaultHomeRoute(user.role)} replace />;
-}
-
-function AuthenticatedWorkspaceStub({ sectionTitle }: { sectionTitle: string }) {
-  const { user } = useAuth();
-
-  return (
-    <AppShell
-      title={sectionTitle}
-      subtitle={`Signed in as ${user?.name ?? ""} (${user?.role ?? ""})`}
-    >
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{sectionTitle}</CardTitle>
-            <CardDescription className="mt-1">
-              Authentication is active. This view will be implemented in the upcoming
-              frontend steps.
-            </CardDescription>
-          </div>
-          <Badge variant="live" dot>
-            Authenticated
-          </Badge>
-        </CardHeader>
-      </Card>
-    </AppShell>
-  );
 }
 
 export function App() {
@@ -108,10 +80,7 @@ export function App() {
                     element={<PublicDisplayPage />}
                   />
                   <Route path="/my-team" element={<TeamOwnerDashboardPage />} />
-                  <Route
-                    path="/reports"
-                    element={<AuthenticatedWorkspaceStub sectionTitle="Reports" />}
-                  />
+                  <Route path="/reports" element={<ReportsPage />} />
                 </Route>
 
                 <Route path="*" element={<Navigate to="/" replace />} />
