@@ -1,16 +1,23 @@
 import { NextFunction, Request, Response } from "express";
 import { AppError } from "../../utils/errors";
 import {
+  addLeagueMember,
   createLeague,
   deleteLeague,
   getLeagueById,
+  listLeagueMembers,
   listLeagues,
+  removeLeagueMember,
   updateLeague,
+  updateLeagueMemberRole,
 } from "./leagues.service";
 import {
+  AddLeagueMemberInput,
   CreateLeagueInput,
+  ListLeagueMembersQuery,
   ListLeaguesQuery,
   UpdateLeagueInput,
+  UpdateLeagueMemberInput,
 } from "./leagues.validation";
 
 export async function createLeagueHandler(
@@ -98,6 +105,86 @@ export async function deleteLeagueHandler(
     res.status(200).json({
       success: true,
       message: "League deleted successfully",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listLeagueMembersHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const members = await listLeagueMembers(
+      leagueId,
+      req.query as ListLeagueMembersQuery
+    );
+    res.status(200).json({
+      success: true,
+      data: { members },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function addLeagueMemberHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const member = await addLeagueMember(
+      leagueId,
+      req.body as AddLeagueMemberInput
+    );
+    res.status(201).json({
+      success: true,
+      data: { member },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateLeagueMemberHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const memberId = String(req.params.memberId);
+    const member = await updateLeagueMemberRole(
+      leagueId,
+      memberId,
+      req.body as UpdateLeagueMemberInput
+    );
+    res.status(200).json({
+      success: true,
+      data: { member },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function removeLeagueMemberHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const memberId = String(req.params.memberId);
+    await removeLeagueMember(leagueId, memberId);
+    res.status(200).json({
+      success: true,
+      message: "League member removed successfully",
     });
   } catch (err) {
     next(err);

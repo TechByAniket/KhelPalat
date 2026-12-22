@@ -1,8 +1,13 @@
-import { LeagueStatus } from "@prisma/client";
+import { LeagueRole, LeagueStatus } from "@prisma/client";
 import { z } from "zod";
 
 export const leagueIdParamSchema = z.object({
   leagueId: z.string().uuid("Invalid league ID"),
+});
+
+export const leagueMemberParamSchema = z.object({
+  leagueId: z.string().uuid("Invalid league ID"),
+  memberId: z.string().uuid("Invalid member ID"),
 });
 
 export const createLeagueSchema = z.object({
@@ -27,6 +32,27 @@ export const listLeaguesQuerySchema = z.object({
   search: z.string().trim().optional(),
 });
 
+export const addLeagueMemberSchema = z
+  .object({
+    userId: z.string().uuid("Invalid user ID").optional(),
+    email: z.string().trim().email("Valid email is required").toLowerCase().optional(),
+    role: z.nativeEnum(LeagueRole),
+  })
+  .refine((data) => Boolean(data.userId || data.email), {
+    message: "Either userId or email must be provided",
+  });
+
+export const updateLeagueMemberSchema = z.object({
+  role: z.nativeEnum(LeagueRole),
+});
+
+export const listLeagueMembersQuerySchema = z.object({
+  role: z.nativeEnum(LeagueRole).optional(),
+});
+
 export type CreateLeagueInput = z.infer<typeof createLeagueSchema>;
 export type UpdateLeagueInput = z.infer<typeof updateLeagueSchema>;
 export type ListLeaguesQuery = z.infer<typeof listLeaguesQuerySchema>;
+export type AddLeagueMemberInput = z.infer<typeof addLeagueMemberSchema>;
+export type UpdateLeagueMemberInput = z.infer<typeof updateLeagueMemberSchema>;
+export type ListLeagueMembersQuery = z.infer<typeof listLeagueMembersQuerySchema>;

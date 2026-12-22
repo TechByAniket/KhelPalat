@@ -8,16 +8,24 @@ import {
   validateQuery,
 } from "../../middleware/validate.middleware";
 import {
+  addLeagueMemberHandler,
   createLeagueHandler,
   deleteLeagueHandler,
   getLeagueByIdHandler,
+  listLeagueMembersHandler,
   listLeaguesHandler,
+  removeLeagueMemberHandler,
   updateLeagueHandler,
+  updateLeagueMemberHandler,
 } from "./leagues.controller";
 import {
+  addLeagueMemberSchema,
   createLeagueSchema,
   leagueIdParamSchema,
+  leagueMemberParamSchema,
+  listLeagueMembersQuerySchema,
   listLeaguesQuerySchema,
+  updateLeagueMemberSchema,
   updateLeagueSchema,
 } from "./leagues.validation";
 
@@ -59,6 +67,42 @@ leaguesRouter.delete(
   validateParams(leagueIdParamSchema),
   requireLeagueRole([LeagueRole.ADMIN]),
   deleteLeagueHandler
+);
+
+leaguesRouter.get(
+  "/:leagueId/members",
+  validateParams(leagueIdParamSchema),
+  requireLeagueRole([
+    LeagueRole.ADMIN,
+    LeagueRole.AUCTIONEER,
+    LeagueRole.TEAM_OWNER,
+    LeagueRole.VIEWER,
+  ]),
+  validateQuery(listLeagueMembersQuerySchema),
+  listLeagueMembersHandler
+);
+
+leaguesRouter.post(
+  "/:leagueId/members",
+  validateParams(leagueIdParamSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  validateBody(addLeagueMemberSchema),
+  addLeagueMemberHandler
+);
+
+leaguesRouter.patch(
+  "/:leagueId/members/:memberId",
+  validateParams(leagueMemberParamSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  validateBody(updateLeagueMemberSchema),
+  updateLeagueMemberHandler
+);
+
+leaguesRouter.delete(
+  "/:leagueId/members/:memberId",
+  validateParams(leagueMemberParamSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  removeLeagueMemberHandler
 );
 
 export default leaguesRouter;
