@@ -1,0 +1,346 @@
+import http from "node:http";
+import { AddressInfo } from "node:net";
+import {
+  AuctionStatus,
+  BiddingMode,
+  LeagueRole,
+  LotStatus,
+  PlayerStatus,
+  TransactionType,
+  UserRole,
+} from "@prisma/client";
+import { io as ioClient, Socket } from "socket.io-client";
+import request from "supertest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import app from "../src/app";
+import { prisma } from "../src/config/prisma";
+import { clearAllAuctionTimers } from "../src/modules/auctions/timerManager";
+import { closeSocketServer, initSocketServer } from "../src/sockets/socketServer";
+import { registerTestUser, resetTestDatabase } from "./testHelpers";
+
+async function setupAuctionFixture(biddingMode: BiddingMode, timerSeconds = 30) {
+  const admin = await registerTestUser(app, {
+    name: "Admin",
+    email: "admin@auction.test",
+    role: UserRole.ADMIN,
+  });
+  const auctioneer = await registerTestUser(app, {
+    name: "Auctioneer",
+    email: "auctioneer@auction.test",
+    role: UserRole.AUCTIONEER,
+  });
+  const owner1 = await registerTestUser(app, {
+    name: "Owner One",
+    email: "owner1@auction.test",
+    role: UserRole.TEAM_OWNER,
+  });
+  const owner2 = await registerTestUser(app, {
+    name: "Owner Two",
+    email: "owner2@auction.test",
+    role: UserRole.TEAM_OWNER,
+  });
+
+  const leagueRes = await request(app)
+    .post("/api/leagues")
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({ name: "Test Auction League", season: "2026" })
+    .expect(201);
+  const leagueId = leagueRes.body.data.league.id as string;
+
+  await request(app)
+    .post(`/api/leagues/${leagueId}/members`)
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({ userId: auctioneer.user.id, role: LeagueRole.AUCTIONEER })
+    .expect(201);
+
+  const team1Res = await request(app)
+    .post(`/api/leagues/${leagueId}/teams`)
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({
+      name: "Royal Lions",
+      shortName: "RL",
+      ownerId: owner1.user.id,
+      initialPurse: 500000,
+    })
+    .expect(201);
+
+  const team2Res = await request(app)
+    .post(`/api/leagues/${leagueId}/teams`)
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({
+      name: "Super Kings",
+      shortName: "SK",
+      ownerId: owner2.user.id,
+      initialPurse: 500000,
+    })
+    .expect(201);
+
+  const playersRes = await request(app)
+    .post(`/api/leagues/${leagueId}/players/bulk`)
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({
+      players: [
+        { name: "Player One", role: "Batsman", basePrice: 100000 },
+        { name: "Player Two", role: "Bowler", basePrice: 150000 },
+      ],
+    })
+    .expect(201);
+
+  const auctionRes = await request(app)
+    .post(`/api/leagues/${leagueId}/auctions`)
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({
+      name: "Championship Auction",
+      biddingMode,
+      bidIncrement: 25000,
+      timerSeconds,
+      extensionSeconds: 5,
+      maxSquadSize: 5,
+    })
+    .expect(201);
+
+  const auctionId = auctionRes.body.data.auction.id as string;
+
+  await request(app)
+    .post(`/api/leagues/${leagueId}/auctions/${auctionId}/lots`)
+    .set("Authorization", `Bearer ${admin.token}`)
+    .send({ addAllAvailable: true })
+    .expect(201);
+
+  return {
+    admin,
+    auctioneer,
+    owner1,
+    owner2,
+    leagueId,
+    team1Id: team1Res.body.data.team.id as string,
+    team2Id: team2Res.body.data.team.id as string,
+    players: playersRes.body.data.players as Array<{ id: string; name: string }>,
+    auctionId,
+  };
+}
+
+describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
+  beforeEach(async () => {
+    clearAllAuctionTimers();
+    await resetTestDatabase();
+  });
+
+  afterAll(async () => {
+    clearAllAuctionTimers();
+    await closeSocketServer();
+    await prisma.$disconnect();
+  });
+
+  it("supports TEAM_OWNER bidding, sold/unsold flows, purse deductions, and re-auctioning", async () => {
+    const f = await setupAuctionFixture(BiddingMode.TEAM_OWNER);
+
+    const startRes = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/start`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .expect(200);
+
+    expect(startRes.body.data.auction.status).toBe(AuctionStatus.LIVE);
+    const firstLotId = startRes.body.data.auction.currentLot.id as string;
+
+    // Owner 1 places opening bid at base price (100000)
+    const bid1 = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+      .set("Authorization", `Bearer ${f.owner1.token}`)
+      .send({ lotId: firstLotId })
+      .expect(201);
+    expect(bid1.body.data.bid.amount).toBe(100000);
+    expect(bid1.body.data.bid.teamId).toBe(f.team1Id);
+    expect(bid1.body.data.bid.placedBy).toBe(f.owner1.user.id);
+
+    // Owner 1 cannot bid for Team 2
+    await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+      .set("Authorization", `Bearer ${f.owner1.token}`)
+      .send({ teamId: f.team2Id })
+      .expect(403);
+
+    // Owner 2 outbids at 125000
+    const bid2 = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+      .set("Authorization", `Bearer ${f.owner2.token}`)
+      .send({ amount: 125000 })
+      .expect(201);
+    expect(bid2.body.data.bid.amount).toBe(125000);
+    expect(bid2.body.data.bid.teamId).toBe(f.team2Id);
+
+    // Finalize lot 1 as SOLD (auto-advances to lot 2)
+    const soldRes = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/sold`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .send({ autoAdvance: true })
+      .expect(200);
+
+    expect(soldRes.body.data.outcome).toBe("SOLD");
+    expect(soldRes.body.data.winningTeamId).toBe(f.team2Id);
+    expect(soldRes.body.data.finalPrice).toBe(125000);
+
+    const team2After = await prisma.team.findUniqueOrThrow({
+      where: { id: f.team2Id },
+    });
+    expect(Number(team2After.remainingPurse)).toBe(375000);
+
+    const txRecord = await prisma.teamTransaction.findFirst({
+      where: { teamId: f.team2Id, transactionType: TransactionType.PLAYER_PURCHASE },
+    });
+    expect(Number(txRecord?.amount)).toBe(125000);
+
+    // Mark lot 2 as UNSOLD with no bids (completes auction since no pending lots remain)
+    const unsoldRes = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/unsold`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .send({ autoAdvance: true })
+      .expect(200);
+
+    expect(unsoldRes.body.data.outcome).toBe("UNSOLD");
+    expect(unsoldRes.body.data.auctionCompleted).toBe(true);
+
+    const player2After = await prisma.player.findUniqueOrThrow({
+      where: { id: f.players[1].id },
+    });
+    expect(player2After.status).toBe(PlayerStatus.UNSOLD);
+
+    // Re-auction unsold player
+    const reauctionRes = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/reauction`)
+      .set("Authorization", `Bearer ${f.admin.token}`)
+      .send({})
+      .expect(201);
+
+    expect(reauctionRes.body.data.requeuedCount).toBe(1);
+    expect(reauctionRes.body.data.auction.status).toBe(AuctionStatus.PAUSED);
+  });
+
+  it("supports AUCTIONEER mode and rejects unauthorized direct owner bids", async () => {
+    const f = await setupAuctionFixture(BiddingMode.AUCTIONEER);
+
+    await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/start`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .expect(200);
+
+    // Owner cannot bid directly in AUCTIONEER mode
+    await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+      .set("Authorization", `Bearer ${f.owner1.token}`)
+      .send({ teamId: f.team1Id })
+      .expect(403);
+
+    // Auctioneer places bid on behalf of Team 1
+    const aucBid = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .send({ teamId: f.team1Id })
+      .expect(201);
+
+    expect(aucBid.body.data.bid.teamId).toBe(f.team1Id);
+    expect(aucBid.body.data.bid.placedBy).toBe(f.auctioneer.user.id);
+  });
+
+  it("prevents conflicting simultaneous bids using PostgreSQL row locks", async () => {
+    const f = await setupAuctionFixture(BiddingMode.TEAM_OWNER);
+
+    await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/start`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .expect(200);
+
+    // Both owners submit opening bid of 100000 simultaneously with expectedCurrentBid=0
+    const [resA, resB] = await Promise.all([
+      request(app)
+        .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+        .set("Authorization", `Bearer ${f.owner1.token}`)
+        .send({ amount: 100000, expectedCurrentBid: 0 }),
+      request(app)
+        .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+        .set("Authorization", `Bearer ${f.owner2.token}`)
+        .send({ amount: 100000, expectedCurrentBid: 0 }),
+    ]);
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([201, 409]);
+
+    const bidsInDb = await prisma.bid.findMany({
+      where: { auctionLot: { auctionId: f.auctionId } },
+    });
+    expect(bidsInDb).toHaveLength(1);
+  });
+
+  it("broadcasts live Socket.IO events and auto-finalizes on timer expiration", async () => {
+    const f = await setupAuctionFixture(BiddingMode.TEAM_OWNER, 5);
+
+    const server = http.createServer(app);
+    initSocketServer(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    let socket: Socket | null = null;
+    try {
+      socket = ioClient(`http://127.0.0.1:${port}`, {
+        auth: { token: f.owner1.token },
+        transports: ["websocket"],
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        socket!.on("connect", () => resolve());
+        socket!.on("connect_error", reject);
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        socket!.emit(
+          "auction:join",
+          { auctionId: f.auctionId, leagueId: f.leagueId },
+          (ack: { success: boolean; error?: string }) => {
+            if (ack.success) resolve();
+            else reject(new Error(ack.error));
+          }
+        );
+      });
+
+      await request(app)
+        .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/start`)
+        .set("Authorization", `Bearer ${f.auctioneer.token}`)
+        .expect(200);
+
+      // Move deadline to 150ms in the future and re-trigger via a quick pause/resume or direct timer
+      const startedLot = await prisma.auctionLot.findFirstOrThrow({
+        where: { auctionId: f.auctionId, status: LotStatus.ACTIVE },
+      });
+
+      const bidPlacedPromise = new Promise<unknown>((resolve) => {
+        socket!.once("bid:placed", resolve);
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        socket!.emit(
+          "bid:place",
+          { auctionId: f.auctionId, lotId: startedLot.id, amount: 100000 },
+          (ack: { success: boolean; error?: { message: string } }) => {
+            if (ack.success) resolve();
+            else reject(new Error(ack.error?.message));
+          }
+        );
+      });
+
+      await bidPlacedPromise;
+
+      const soldEventPromise = new Promise<{ outcome?: string; winningTeamId: string }>(
+        (resolve) => {
+          socket!.once("auction:player_sold", resolve);
+        }
+      );
+
+      const soldEvent = await soldEventPromise;
+      expect(soldEvent.winningTeamId).toBe(f.team1Id);
+    } finally {
+      socket?.disconnect();
+      await closeSocketServer();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 15000);
+});

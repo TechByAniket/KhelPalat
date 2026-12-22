@@ -25,7 +25,7 @@ export async function setup(): Promise<void> {
     user: "postgres",
     password: "postgres",
     port: TEST_PORT,
-    persistent: false,
+    persistent: true,
   });
 
   await pg.initialise();
@@ -41,8 +41,41 @@ export async function setup(): Promise<void> {
 
 export async function teardown(): Promise<void> {
   if (pg) {
-    await pg.stop();
+    const pgInternal = pg as unknown as {
+      process?: { kill?: (signal?: NodeJS.Signals) => boolean };
+    };
+    try {
+      await Promise.race([
+        pg.stop(),
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            try {
+              pgInternal.process?.kill?.("SIGKILL");
+            } catch {
+              // ignore
+            }
+            resolve();
+          }, 3000)
+        ),
+      ]);
+    } catch {
+      try {
+        pgInternal.process?.kill?.("SIGKILL");
+      } catch {
+        // ignore
+      }
+    }
     pg = null;
   }
-  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+
+  try {
+    fs.rmSync(DATA_DIR, {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+      retryDelay: 250,
+    });
+  } catch {
+    // ignore Windows file-lock leftovers
+  }
 }
