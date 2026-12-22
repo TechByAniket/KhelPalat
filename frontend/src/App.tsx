@@ -13,6 +13,8 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { LeagueProvider } from "@/context/LeagueContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { AdminDashboardPage } from "@/pages/admin/AdminDashboardPage";
+import { AuctionConfigPage } from "@/pages/auctions/AuctionConfigPage";
+import { AuctionsPage } from "@/pages/auctions/AuctionsPage";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
@@ -89,9 +91,18 @@ export function App() {
                   <Route path="/teams" element={<TeamsPage />} />
                   <Route path="/teams/:teamId" element={<TeamDetailPage />} />
                   <Route path="/players" element={<PlayersPage />} />
+                  <Route path="/auctions" element={<AuctionsPage />} />
                   <Route
-                    path="/auctions"
-                    element={<AuthenticatedWorkspaceStub sectionTitle="Auctions" />}
+                    path="/auctions/:auctionId/config"
+                    element={<AuctionConfigPage />}
+                  />
+                  <Route
+                    path="/auctions/:auctionId/live"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Live Auction Room" />}
+                  />
+                  <Route
+                    path="/auctions/:auctionId/display"
+                    element={<AuthenticatedWorkspaceStub sectionTitle="Public Display" />}
                   />
                   <Route
                     path="/my-team"
