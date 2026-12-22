@@ -2,10 +2,13 @@ import { NextFunction, Request, Response } from "express";
 import { AppError } from "../../utils/errors";
 import {
   activateNextLot,
+  completeAuction,
+  finalizeCurrentLot,
   getLiveAuctionState,
   listAuctionBids,
   pauseAuction,
   placeBid,
+  reauctionUnsoldPlayers,
   resumeAuction,
   startAuction,
 } from "./auctionEngine.service";
@@ -23,7 +26,9 @@ import {
 import {
   AddAuctionLotsInput,
   CreateAuctionInput,
+  FinalizeLotInput,
   PlaceBidInput,
+  ReauctionInput,
   ReorderLotsInput,
   UpdateAuctionInput,
 } from "./auctions.validation";
@@ -327,6 +332,111 @@ export async function listAuctionBidsHandler(
     res.status(200).json({
       success: true,
       data: { bids },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function finalizeLotHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const body = req.body as FinalizeLotInput;
+    const result = await finalizeCurrentLot(leagueId, auctionId, {
+      expectedLotId: body.lotId,
+      autoAdvance: body.autoAdvance,
+    });
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function markLotSoldHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const body = req.body as FinalizeLotInput;
+    const result = await finalizeCurrentLot(leagueId, auctionId, {
+      expectedLotId: body.lotId,
+      forceOutcome: "SOLD",
+      autoAdvance: body.autoAdvance,
+    });
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function markLotUnsoldHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const body = req.body as FinalizeLotInput;
+    const result = await finalizeCurrentLot(leagueId, auctionId, {
+      expectedLotId: body.lotId,
+      forceOutcome: "UNSOLD",
+      autoAdvance: body.autoAdvance,
+    });
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reauctionUnsoldHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const body = req.body as ReauctionInput;
+    const result = await reauctionUnsoldPlayers(leagueId, auctionId, body.playerIds);
+    res.status(201).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function completeAuctionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await completeAuction(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: state,
     });
   } catch (err) {
     next(err);

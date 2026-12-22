@@ -7,15 +7,20 @@ import { leagueIdParamSchema } from "../leagues/leagues.validation";
 import {
   activateNextLotHandler,
   addPlayersToAuctionHandler,
+  completeAuctionHandler,
   createAuctionHandler,
   deleteAuctionHandler,
+  finalizeLotHandler,
   getAuctionByIdHandler,
   getLiveAuctionStateHandler,
   listAuctionBidsHandler,
   listAuctionLotsHandler,
   listLeagueAuctionsHandler,
+  markLotSoldHandler,
+  markLotUnsoldHandler,
   pauseAuctionHandler,
   placeBidHandler,
+  reauctionUnsoldHandler,
   removeAuctionLotHandler,
   reorderAuctionLotsHandler,
   resumeAuctionHandler,
@@ -25,9 +30,11 @@ import {
 import {
   addAuctionLotsSchema,
   createAuctionSchema,
+  finalizeLotSchema,
   leagueAuctionLotParamsSchema,
   leagueAuctionParamsSchema,
   placeBidSchema,
+  reauctionSchema,
   reorderLotsSchema,
   updateAuctionSchema,
 } from "./auctions.validation";
@@ -180,6 +187,45 @@ auctionsRouter.post(
   ]),
   validateBody(placeBidSchema),
   placeBidHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/finalize",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  validateBody(finalizeLotSchema),
+  finalizeLotHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/sold",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  validateBody(finalizeLotSchema),
+  markLotSoldHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/unsold",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  validateBody(finalizeLotSchema),
+  markLotUnsoldHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/reauction",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  validateBody(reauctionSchema),
+  reauctionUnsoldHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/complete",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  completeAuctionHandler
 );
 
 export default auctionsRouter;

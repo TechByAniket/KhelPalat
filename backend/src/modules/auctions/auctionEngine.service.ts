@@ -5,6 +5,7 @@ import {
   LotStatus,
   PlayerStatus,
   Prisma,
+  TransactionType,
   UserRole,
 } from "@prisma/client";
 import { prisma } from "../../config/prisma";
@@ -708,35 +709,460 @@ export async function listAuctionBids(leagueId: string, auctionId: string) {
   return serializeJson(bids);
 }
 
-registerTimerExpirationHandler(async (auctionId, lotId) => {
+export interface FinalizeLotResult {
+  outcome: "SOLD" | "UNSOLD";
+  lotId: string;
+  playerId: string;
+  winningTeamId: string | null;
+  finalPrice: number | null;
+  nextLotId: string | null;
+  auctionCompleted: boolean;
+  state: Awaited<ReturnType<typeof getLiveAuctionState>>;
+}
+
+export async function finalizeCurrentLot(
+  leagueId: string,
+  auctionId: string,
+  options: {
+    expectedLotId?: string;
+    forceOutcome?: "SOLD" | "UNSOLD";
+    autoAdvance?: boolean;
+    fromTimer?: boolean;
+  } = {}
+): Promise<FinalizeLotResult | null> {
+  const {
+    expectedLotId,
+    forceOutcome,
+    autoAdvance = true,
+    fromTimer = false,
+  } = options;
+
+  const txResult = await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      `;
+
+      const auction = await tx.auction.findFirst({
+        where: { id: auctionId, leagueId },
+      });
+
+      if (!auction) {
+        if (fromTimer) return null;
+        throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+      }
+
+      if (auction.status !== AuctionStatus.LIVE) {
+        if (fromTimer) return null;
+        throw new AppError("Auction is not live", 400, "AUCTION_NOT_LIVE");
+      }
+
+      if (!auction.currentLotId) {
+        if (fromTimer) return null;
+        throw new AppError("No active player lot to finalize", 400, "NO_ACTIVE_LOT");
+      }
+
+      if (expectedLotId && auction.currentLotId !== expectedLotId) {
+        if (fromTimer) return null;
+        throw new AppError("Active player lot has changed", 409, "STALE_LOT");
+      }
+
+      await tx.$queryRaw`
+        SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
+      `;
+
+      const lot = await tx.auctionLot.findUnique({
+        where: { id: auction.currentLotId },
+        include: {
+          player: { select: { id: true, name: true } },
+        },
+      });
+
+      if (!lot || lot.status !== LotStatus.ACTIVE) {
+        if (fromTimer) return null;
+        throw new AppError("Active lot is already finalized", 400, "LOT_NOT_ACTIVE");
+      }
+
+      if (fromTimer && lot.deadlineAt && lot.deadlineAt.getTime() > Date.now()) {
+        return {
+          rescheduleOnly: true as const,
+          lotId: lot.id,
+          deadlineAt: lot.deadlineAt,
+        };
+      }
+
+      const hasWinningBid = Boolean(lot.highestBidTeamId && lot.currentBid > 0n);
+
+      if (forceOutcome === "SOLD" && !hasWinningBid) {
+        throw new AppError(
+          "Cannot mark player as SOLD without any valid bid",
+          400,
+          "NO_BIDS_TO_SELL"
+        );
+      }
+
+      const outcome: "SOLD" | "UNSOLD" =
+        forceOutcome === "UNSOLD"
+          ? "UNSOLD"
+          : hasWinningBid
+          ? "SOLD"
+          : "UNSOLD";
+
+      let winningTeamId: string | null = null;
+      let finalPrice: bigint | null = null;
+
+      if (outcome === "SOLD" && lot.highestBidTeamId) {
+        await tx.$queryRaw`
+          SELECT id FROM teams WHERE id = ${lot.highestBidTeamId}::uuid FOR UPDATE
+        `;
+
+        const team = await tx.team.findUniqueOrThrow({
+          where: { id: lot.highestBidTeamId },
+        });
+
+        if (team.remainingPurse < lot.currentBid) {
+          throw new AppError(
+            "Winning team no longer has sufficient purse",
+            400,
+            "INSUFFICIENT_PURSE"
+          );
+        }
+
+        if (auction.maxSquadSize !== null) {
+          const currentSquadSize = await tx.player.count({
+            where: { soldToTeamId: team.id },
+          });
+          if (currentSquadSize >= auction.maxSquadSize) {
+            throw new AppError(
+              "Winning team has reached maximum squad size",
+              400,
+              "MAX_SQUAD_SIZE_REACHED"
+            );
+          }
+        }
+
+        await tx.team.update({
+          where: { id: team.id },
+          data: {
+            remainingPurse: team.remainingPurse - lot.currentBid,
+          },
+        });
+
+        await tx.teamTransaction.create({
+          data: {
+            teamId: team.id,
+            auctionLotId: lot.id,
+            amount: lot.currentBid,
+            transactionType: TransactionType.PLAYER_PURCHASE,
+            description: `Acquired ${lot.player.name}`,
+          },
+        });
+
+        await tx.auctionLot.update({
+          where: { id: lot.id },
+          data: {
+            status: LotStatus.SOLD,
+            winningTeamId: team.id,
+            finalPrice: lot.currentBid,
+            deadlineAt: null,
+            pausedRemainingMs: null,
+          },
+        });
+
+        await tx.player.update({
+          where: { id: lot.playerId },
+          data: {
+            status: PlayerStatus.SOLD,
+            soldPrice: lot.currentBid,
+            soldToTeamId: team.id,
+          },
+        });
+
+        winningTeamId = team.id;
+        finalPrice = lot.currentBid;
+      } else {
+        await tx.auctionLot.update({
+          where: { id: lot.id },
+          data: {
+            status: LotStatus.UNSOLD,
+            winningTeamId: null,
+            finalPrice: null,
+            deadlineAt: null,
+            pausedRemainingMs: null,
+          },
+        });
+
+        await tx.player.update({
+          where: { id: lot.playerId },
+          data: {
+            status: PlayerStatus.UNSOLD,
+            soldPrice: null,
+            soldToTeamId: null,
+          },
+        });
+      }
+
+      let nextLotId: string | null = null;
+      let nextDeadlineAt: Date | null = null;
+      let auctionCompleted = false;
+
+      if (autoAdvance) {
+        const nextLot = await tx.auctionLot.findFirst({
+          where: { auctionId, status: LotStatus.PENDING },
+          orderBy: { lotNumber: "asc" },
+        });
+
+        if (nextLot) {
+          nextLotId = nextLot.id;
+          nextDeadlineAt = new Date(Date.now() + auction.timerSeconds * 1000);
+
+          await tx.auctionLot.update({
+            where: { id: nextLot.id },
+            data: {
+              status: LotStatus.ACTIVE,
+              currentBid: 0n,
+              highestBidTeamId: null,
+              deadlineAt: nextDeadlineAt,
+              pausedRemainingMs: null,
+            },
+          });
+
+          await tx.player.update({
+            where: { id: nextLot.playerId },
+            data: { status: PlayerStatus.IN_AUCTION },
+          });
+
+          await tx.auction.update({
+            where: { id: auction.id },
+            data: { currentLotId: nextLot.id },
+          });
+        } else {
+          auctionCompleted = true;
+          await tx.auction.update({
+            where: { id: auction.id },
+            data: {
+              status: AuctionStatus.COMPLETED,
+              currentLotId: null,
+              endedAt: new Date(),
+            },
+          });
+        }
+      } else {
+        await tx.auction.update({
+          where: { id: auction.id },
+          data: { currentLotId: null },
+        });
+      }
+
+      return {
+        rescheduleOnly: false as const,
+        outcome,
+        lotId: lot.id,
+        playerId: lot.playerId,
+        winningTeamId,
+        finalPrice: finalPrice !== null ? Number(finalPrice) : null,
+        nextLotId,
+        nextDeadlineAt,
+        auctionCompleted,
+      };
+    },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      timeout: 10000,
+    }
+  );
+
+  if (!txResult) {
+    return null;
+  }
+
+  if (txResult.rescheduleOnly) {
+    scheduleLotTimer(auctionId, txResult.lotId, txResult.deadlineAt);
+    return null;
+  }
+
+  if (txResult.nextLotId && txResult.nextDeadlineAt) {
+    scheduleLotTimer(auctionId, txResult.nextLotId, txResult.nextDeadlineAt);
+  } else {
+    clearAuctionTimer(auctionId);
+  }
+
+  const state = await getLiveAuctionState(leagueId, auctionId);
+
+  return {
+    outcome: txResult.outcome,
+    lotId: txResult.lotId,
+    playerId: txResult.playerId,
+    winningTeamId: txResult.winningTeamId,
+    finalPrice: txResult.finalPrice,
+    nextLotId: txResult.nextLotId,
+    auctionCompleted: txResult.auctionCompleted,
+    state,
+  };
+}
+
+export async function reauctionUnsoldPlayers(
+  leagueId: string,
+  auctionId: string,
+  playerIds?: string[]
+) {
+  const createdLots = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+    `;
+
+    const auction = await tx.auction.findFirst({
+      where: { id: auctionId, leagueId },
+    });
+
+    if (!auction) {
+      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+    }
+
+    const activeOrPending = await tx.auctionLot.findMany({
+      where: {
+        auctionId,
+        status: { in: [LotStatus.PENDING, LotStatus.ACTIVE] },
+      },
+      select: { playerId: true },
+    });
+    const busyPlayerIds = new Set(activeOrPending.map((l) => l.playerId));
+
+    const unsoldPlayers = await tx.player.findMany({
+      where: {
+        leagueId,
+        status: PlayerStatus.UNSOLD,
+        ...(playerIds ? { id: { in: playerIds } } : {}),
+        id: { notIn: Array.from(busyPlayerIds) },
+      },
+      orderBy: { name: "asc" },
+    });
+
+    if (unsoldPlayers.length === 0) {
+      throw new AppError(
+        "No eligible unsold players found to re-auction",
+        400,
+        "NO_UNSOLD_PLAYERS"
+      );
+    }
+
+    const maxAgg = await tx.auctionLot.aggregate({
+      where: { auctionId },
+      _max: { lotNumber: true },
+    });
+    let nextLotNumber = (maxAgg._max.lotNumber ?? 0) + 1;
+
+    const lots = [];
+    for (const player of unsoldPlayers) {
+      await tx.player.update({
+        where: { id: player.id },
+        data: { status: PlayerStatus.AVAILABLE },
+      });
+
+      const lot = await tx.auctionLot.create({
+        data: {
+          auctionId,
+          playerId: player.id,
+          lotNumber: nextLotNumber++,
+          status: LotStatus.PENDING,
+          basePrice: player.basePrice,
+          currentBid: 0n,
+        },
+        include: liveLotInclude,
+      });
+      lots.push(lot);
+    }
+
+    if (auction.status === AuctionStatus.COMPLETED) {
+      await tx.auction.update({
+        where: { id: auction.id },
+        data: {
+          status: AuctionStatus.PAUSED,
+          endedAt: null,
+        },
+      });
+    }
+
+    return lots;
+  });
+
+  const state = await getLiveAuctionState(leagueId, auctionId);
+
+  return serializeJson({
+    requeuedCount: createdLots.length,
+    lots: createdLots,
+    ...state,
+  });
+}
+
+export async function completeAuction(leagueId: string, auctionId: string) {
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
-      SELECT id FROM auctions WHERE id = ${auctionId}::uuid FOR UPDATE
+      SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
     `;
 
-    const auction = await tx.auction.findUnique({
-      where: { id: auctionId },
+    const auction = await tx.auction.findFirst({
+      where: { id: auctionId, leagueId },
     });
 
-    if (!auction || auction.status !== AuctionStatus.LIVE || auction.currentLotId !== lotId) {
-      return;
+    if (!auction) {
+      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
     }
 
-    await tx.$queryRaw`
-      SELECT id FROM auction_lots WHERE id = ${lotId}::uuid FOR UPDATE
-    `;
+    if (auction.currentLotId) {
+      const current = await tx.auctionLot.findUnique({
+        where: { id: auction.currentLotId },
+        select: { status: true },
+      });
+      if (current?.status === LotStatus.ACTIVE) {
+        throw new AppError(
+          "Finalize the active player lot before completing the auction",
+          400,
+          "ACTIVE_LOT_EXISTS"
+        );
+      }
+    }
 
-    const lot = await tx.auctionLot.findUnique({
-      where: { id: lotId },
+    await tx.auction.update({
+      where: { id: auction.id },
+      data: {
+        status: AuctionStatus.COMPLETED,
+        currentLotId: null,
+        endedAt: auction.endedAt ?? new Date(),
+      },
     });
-
-    if (!lot || lot.status !== LotStatus.ACTIVE || !lot.deadlineAt) {
-      return;
-    }
-
-    if (lot.deadlineAt.getTime() > Date.now()) {
-      scheduleLotTimer(auctionId, lot.id, lot.deadlineAt);
-      return;
-    }
   });
+
+  clearAuctionTimer(auctionId);
+
+  return getLiveAuctionState(leagueId, auctionId);
+}
+
+let onTimerFinalizedCallback:
+  | ((leagueId: string, auctionId: string, result: FinalizeLotResult) => void)
+  | null = null;
+
+export function registerTimerFinalizedListener(
+  listener: (leagueId: string, auctionId: string, result: FinalizeLotResult) => void
+): void {
+  onTimerFinalizedCallback = listener;
+}
+
+registerTimerExpirationHandler(async (auctionId, lotId) => {
+  const auction = await prisma.auction.findUnique({
+    where: { id: auctionId },
+    select: { leagueId: true },
+  });
+
+  if (!auction) return;
+
+  const result = await finalizeCurrentLot(auction.leagueId, auctionId, {
+    expectedLotId: lotId,
+    fromTimer: true,
+    autoAdvance: true,
+  });
+
+  if (result && onTimerFinalizedCallback) {
+    onTimerFinalizedCallback(auction.leagueId, auctionId, result);
+  }
 });

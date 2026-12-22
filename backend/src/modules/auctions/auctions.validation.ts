@@ -85,8 +85,19 @@ export const placeBidSchema = z.object({
     .optional(),
 });
 
+export const finalizeLotSchema = z.object({
+  lotId: z.string().uuid("Invalid lot ID").optional(),
+  autoAdvance: z.boolean().optional().default(true),
+});
+
+export const reauctionSchema = z.object({
+  playerIds: z.array(z.string().uuid("Invalid player ID")).min(1).max(500).optional(),
+});
+
 export type CreateAuctionInput = z.infer<typeof createAuctionSchema>;
 export type UpdateAuctionInput = z.infer<typeof updateAuctionSchema>;
 export type AddAuctionLotsInput = z.infer<typeof addAuctionLotsSchema>;
 export type ReorderLotsInput = z.infer<typeof reorderLotsSchema>;
 export type PlaceBidInput = z.infer<typeof placeBidSchema>;
+export type FinalizeLotInput = z.infer<typeof finalizeLotSchema>;
+export type ReauctionInput = z.infer<typeof reauctionSchema>;
