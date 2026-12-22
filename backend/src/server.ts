@@ -6,8 +6,10 @@ import {
   clearAllAuctionTimers,
   reconcileActiveAuctionTimers,
 } from "./modules/auctions/timerManager";
+import { closeSocketServer, initSocketServer } from "./sockets/socketServer";
 
 const server = http.createServer(app);
+initSocketServer(server);
 
 server.listen(env.PORT, () => {
   console.log(`KhelPalat backend server running on port ${env.PORT} (${env.NODE_ENV})`);
@@ -19,6 +21,7 @@ server.listen(env.PORT, () => {
 async function shutdown(signal: string): Promise<void> {
   console.log(`Received ${signal}. Shutting down server...`);
   clearAllAuctionTimers();
+  await closeSocketServer();
   server.close(async () => {
     await prisma.$disconnect();
     process.exit(0);
