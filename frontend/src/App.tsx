@@ -23,6 +23,7 @@ import { LeagueDetailPage } from "@/pages/leagues/LeagueDetailPage";
 import { LeaguesPage } from "@/pages/leagues/LeaguesPage";
 import { PlayersPage } from "@/pages/players/PlayersPage";
 import { TeamDetailPage } from "@/pages/teams/TeamDetailPage";
+import { TeamOwnerDashboardPage } from "@/pages/teams/TeamOwnerDashboardPage";
 import { TeamsPage } from "@/pages/teams/TeamsPage";
 
 const queryClient = new QueryClient({
@@ -105,10 +106,7 @@ export function App() {
                     path="/auctions/:auctionId/display"
                     element={<AuthenticatedWorkspaceStub sectionTitle="Public Display" />}
                   />
-                  <Route
-                    path="/my-team"
-                    element={<AuthenticatedWorkspaceStub sectionTitle="My Team" />}
-                  />
+                  <Route path="/my-team" element={<TeamOwnerDashboardPage />} />
                   <Route
                     path="/reports"
                     element={<AuthenticatedWorkspaceStub sectionTitle="Reports" />}
