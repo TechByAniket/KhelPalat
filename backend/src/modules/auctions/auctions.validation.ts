@@ -1,0 +1,52 @@
+import { BiddingMode } from "@prisma/client";
+import { z } from "zod";
+
+export const leagueAuctionParamsSchema = z.object({
+  leagueId: z.string().uuid("Invalid league ID"),
+  auctionId: z.string().uuid("Invalid auction ID"),
+});
+
+export const createAuctionSchema = z
+  .object({
+    name: z.string().trim().min(2, "Auction name must be at least 2 characters").max(120),
+    biddingMode: z.nativeEnum(BiddingMode),
+    bidIncrement: z.coerce
+      .number()
+      .int("Bid increment must be a whole number")
+      .positive("Bid increment must be greater than 0"),
+    timerSeconds: z.coerce.number().int().min(5).max(300).default(30),
+    extensionSeconds: z.coerce.number().int().min(0).max(120).default(10),
+    minSquadSize: z.coerce.number().int().min(1).max(50).optional(),
+    maxSquadSize: z.coerce.number().int().min(1).max(50).optional(),
+  })
+  .refine(
+    (d) =>
+      d.minSquadSize === undefined ||
+      d.maxSquadSize === undefined ||
+      d.maxSquadSize >= d.minSquadSize,
+    {
+      message: "maxSquadSize must be greater than or equal to minSquadSize",
+      path: ["maxSquadSize"],
+    }
+  );
+
+export const updateAuctionSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    biddingMode: z.nativeEnum(BiddingMode).optional(),
+    bidIncrement: z.coerce
+      .number()
+      .int("Bid increment must be a whole number")
+      .positive("Bid increment must be greater than 0")
+      .optional(),
+    timerSeconds: z.coerce.number().int().min(5).max(300).optional(),
+    extensionSeconds: z.coerce.number().int().min(0).max(120).optional(),
+    minSquadSize: z.coerce.number().int().min(1).max(50).nullable().optional(),
+    maxSquadSize: z.coerce.number().int().min(1).max(50).nullable().optional(),
+  })
+  .refine((d) => Object.keys(d).length > 0, {
+    message: "At least one field must be provided for update",
+  });
+
+export type CreateAuctionInput = z.infer<typeof createAuctionSchema>;
+export type UpdateAuctionInput = z.infer<typeof updateAuctionSchema>;
