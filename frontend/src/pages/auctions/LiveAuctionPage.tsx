@@ -55,6 +55,7 @@ export function LiveAuctionPage() {
 
   const {
     liveState,
+    effectiveLeagueId,
     isLoading,
     connectionStatus,
     remainingSeconds,
@@ -77,11 +78,22 @@ export function LiveAuctionPage() {
     [auction?.lots]
   );
 
+  const matchedLeague = leagues.find((l) => l.id === effectiveLeagueId);
+  const myLeagueRole = matchedLeague?.members?.[0]?.role;
   const canControlAuction =
-    user?.role === "ADMIN" || user?.role === "AUCTIONEER";
+    user?.role === "ADMIN" ||
+    user?.role === "AUCTIONEER" ||
+    matchedLeague?.createdBy === user?.id ||
+    myLeagueRole === "ADMIN" ||
+    myLeagueRole === "AUCTIONEER";
 
   const myTeam = useMemo(
-    () => teams.find((t) => t.ownerId === user?.id) ?? null,
+    () =>
+      teams.find(
+        (t) =>
+          t.ownerId === user?.id ||
+          t.members?.some((m) => m.userId === user?.id)
+      ) ?? null,
     [teams, user?.id]
   );
 

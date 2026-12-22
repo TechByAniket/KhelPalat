@@ -1,11 +1,12 @@
 import cors from "cors";
 import express, { Request, Response } from "express";
 import helmet from "helmet";
-import { env } from "./config/env";
+import { getAllowedOrigins } from "./config/env";
 import { checkDatabaseConnection } from "./config/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import authRouter from "./modules/auth/auth.routes";
 import auctionsRouter from "./modules/auctions/auctions.routes";
+import { directAuctionRouter } from "./modules/auctions/directAuction.routes";
 import leaguesRouter from "./modules/leagues/leagues.routes";
 import playersRouter from "./modules/players/players.routes";
 import teamsRouter, { myTeamsRouter } from "./modules/teams/teams.routes";
@@ -15,7 +16,7 @@ const app = express();
 app.use(helmet());
 app.use(
   cors({
-    origin: env.FRONTEND_ORIGIN,
+    origin: getAllowedOrigins(),
     credentials: true,
   })
 );
@@ -39,6 +40,7 @@ app.use("/api/leagues", leaguesRouter);
 app.use("/api/leagues/:leagueId/teams", teamsRouter);
 app.use("/api/leagues/:leagueId/players", playersRouter);
 app.use("/api/leagues/:leagueId/auctions", auctionsRouter);
+app.use("/api/auctions", directAuctionRouter);
 app.use("/api/teams", myTeamsRouter);
 
 app.use(notFoundHandler);

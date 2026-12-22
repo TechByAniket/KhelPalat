@@ -18,3 +18,9 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+export function getAllowedOrigins(): string[] {
+  return env.FRONTEND_ORIGIN.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}

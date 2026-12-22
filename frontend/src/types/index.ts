@@ -55,6 +55,7 @@ export interface Team {
   spentPurse?: number;
   squadSize?: number;
   owner?: Pick<User, "id" | "name" | "email"> | null;
+  members?: Array<{ userId: string }>;
   acquiredPlayers?: Player[];
   transactions?: TeamTransaction[];
   createdAt: string;

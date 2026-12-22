@@ -49,13 +49,15 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
   }, []);
 
   const initialQuery = useQuery({
-    queryKey: ["live-auction-state", leagueId, auctionId],
-    queryFn: () =>
-      api.get<LiveAuctionState>(
-        `/leagues/${leagueId}/auctions/${auctionId}/state`
-      ),
-    enabled: Boolean(leagueId && auctionId),
+    queryKey: ["live-auction-state", auctionId],
+    queryFn: () => api.get<LiveAuctionState>(`/auctions/${auctionId}/state`),
+    enabled: Boolean(auctionId),
   });
+
+  const effectiveLeagueId = useMemo(
+    () => liveState?.auction.leagueId ?? leagueId,
+    [liveState?.auction.leagueId, leagueId]
+  );
 
   useEffect(() => {
     if (initialQuery.data) {
@@ -244,11 +246,11 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
           return;
         }
 
-        if (!leagueId) {
+        if (!effectiveLeagueId) {
           throw new Error("Active league context is required");
         }
         const res = await api.post<LiveAuctionState>(
-          `/leagues/${leagueId}/auctions/${auctionId}/bids`,
+          `/leagues/${effectiveLeagueId}/auctions/${auctionId}/bids`,
           payload
         );
         applyServerState(res);
@@ -266,7 +268,7 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         setIsMutating(false);
       }
     },
-    [auctionId, leagueId, applyServerState]
+    [auctionId, effectiveLeagueId, applyServerState]
   );
 
   const runLifecycleAction = useCallback(
@@ -274,17 +276,19 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
       endpoint: "start" | "pause" | "resume" | "next-lot" | "sold" | "unsold" | "complete",
       body?: unknown
     ) => {
-      if (!leagueId) return;
+      if (!effectiveLeagueId) return;
       setIsMutating(true);
       try {
         const res = await api.post<
           LiveAuctionState & { state?: LiveAuctionState }
-        >(`/leagues/${leagueId}/auctions/${auctionId}/${endpoint}`, body);
+        >(`/leagues/${effectiveLeagueId}/auctions/${auctionId}/${endpoint}`, body);
         const nextState = res.state ?? res;
         if (nextState?.auction) {
           applyServerState(nextState);
         }
-        await queryClient.invalidateQueries({ queryKey: ["auctions", leagueId] });
+        await queryClient.invalidateQueries({
+          queryKey: ["auctions", effectiveLeagueId],
+        });
       } catch (err) {
         toast.error(
           err instanceof ApiError ? err.message : "Action could not be completed"
@@ -293,12 +297,7 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         setIsMutating(false);
       }
     },
-    [leagueId, auctionId, applyServerState, queryClient]
-  );
-
-  const effectiveLeagueId = useMemo(
-    () => liveState?.auction.leagueId ?? leagueId,
-    [liveState?.auction.leagueId, leagueId]
+    [effectiveLeagueId, auctionId, applyServerState, queryClient]
   );
 
   return {

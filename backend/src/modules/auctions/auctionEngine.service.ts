@@ -100,6 +100,9 @@ export async function getLiveAuctionState(leagueId: string, auctionId: string) {
       owner: {
         select: { id: true, name: true, email: true },
       },
+      members: {
+        select: { userId: true },
+      },
       _count: {
         select: { acquiredPlayers: true },
       },
