@@ -15,6 +15,7 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import { AdminDashboardPage } from "@/pages/admin/AdminDashboardPage";
 import { AuctionConfigPage } from "@/pages/auctions/AuctionConfigPage";
 import { AuctionsPage } from "@/pages/auctions/AuctionsPage";
+import { LiveAuctionPage } from "@/pages/auctions/LiveAuctionPage";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
@@ -98,7 +99,7 @@ export function App() {
                   />
                   <Route
                     path="/auctions/:auctionId/live"
-                    element={<AuthenticatedWorkspaceStub sectionTitle="Live Auction Room" />}
+                    element={<LiveAuctionPage />}
                   />
                   <Route
                     path="/auctions/:auctionId/display"

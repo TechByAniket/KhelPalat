@@ -1,0 +1,862 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Gavel,
+  Monitor,
+  Pause,
+  Play,
+  SkipForward,
+  Trophy,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { AppShell } from "@/components/layout/AppShell";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Dialog } from "@/components/ui/Dialog";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { StatusIndicator } from "@/components/ui/StatusIndicator";
+import { useAuth } from "@/context/AuthContext";
+import { useLeague } from "@/context/LeagueContext";
+import { useLiveAuction } from "@/hooks/useLiveAuction";
+import {
+  cn,
+  formatCompactCurrency,
+  formatCurrency,
+  formatTime,
+  getInitials,
+} from "@/lib/utils";
+
+function statText(
+  stats: Record<string, string | number | boolean | null> | null | undefined,
+  keys: string[]
+): string {
+  if (!stats) return "000";
+  for (const key of keys) {
+    const val = stats[key];
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return String(val);
+    }
+  }
+  return "000";
+}
+
+export function LiveAuctionPage() {
+  const { auctionId = "" } = useParams<{ auctionId: string }>();
+  const { user } = useAuth();
+  const { activeLeagueId, leagues } = useLeague();
+
+  const resolvedLeagueId = activeLeagueId ?? leagues[0]?.id ?? null;
+
+  const {
+    liveState,
+    isLoading,
+    connectionStatus,
+    remainingSeconds,
+    bidPulseKey,
+    outcomeBanner,
+    isMutating,
+    placeBid,
+    runLifecycleAction,
+  } = useLiveAuction(resolvedLeagueId, auctionId);
+
+  const [selectedTeamId, setSelectedTeamId] = useState<string>("");
+  const [customBid, setCustomBid] = useState<string>("");
+  const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
+
+  const auction = liveState?.auction;
+  const teams = useMemo(() => liveState?.teams ?? [], [liveState?.teams]);
+  const currentLot = auction?.currentLot ?? null;
+  const upcomingLots = useMemo(
+    () => (auction?.lots ?? []).filter((l) => l.status === "PENDING"),
+    [auction?.lots]
+  );
+
+  const canControlAuction =
+    user?.role === "ADMIN" || user?.role === "AUCTIONEER";
+
+  const myTeam = useMemo(
+    () => teams.find((t) => t.ownerId === user?.id) ?? null,
+    [teams, user?.id]
+  );
+
+  const nextMinimumBid = useMemo(() => {
+    if (!auction || !currentLot) return 0;
+    return currentLot.currentBid === 0
+      ? currentLot.basePrice
+      : currentLot.currentBid + auction.bidIncrement;
+  }, [auction, currentLot]);
+
+  useEffect(() => {
+    if (nextMinimumBid > 0) {
+      setCustomBid(String(nextMinimumBid));
+    }
+  }, [nextMinimumBid]);
+
+  const selectedAuctioneerTeam = useMemo(
+    () => teams.find((t) => t.id === selectedTeamId) ?? null,
+    [teams, selectedTeamId]
+  );
+
+  const timerTone =
+    auction?.status === "PAUSED"
+      ? "text-kp-amber border-kp-amber/30 bg-kp-amber-bg"
+      : remainingSeconds <= 5
+      ? "text-kp-red border-kp-red/35 bg-kp-red-bg"
+      : remainingSeconds <= 10
+      ? "text-kp-amber border-kp-amber/30 bg-kp-amber-bg"
+      : "text-kp-text border-kp-border-strong bg-kp-surface-elevated";
+
+  const isMyTeamLeading = Boolean(
+    myTeam && currentLot?.highestBidTeamId === myTeam.id
+  );
+  const myTeamSquadFull = Boolean(
+    myTeam &&
+      auction?.maxSquadSize &&
+      (myTeam.squadSize ?? 0) >= auction.maxSquadSize
+  );
+  const myTeamInsufficientPurse = Boolean(
+    myTeam && myTeam.remainingPurse < nextMinimumBid
+  );
+
+  const canOwnerBid = Boolean(
+    auction?.biddingMode === "TEAM_OWNER" &&
+      auction.status === "LIVE" &&
+      currentLot?.status === "ACTIVE" &&
+      myTeam &&
+      !isMyTeamLeading &&
+      !myTeamSquadFull &&
+      !myTeamInsufficientPurse &&
+      !isMutating
+  );
+
+  const auctioneerProposedAmount = Number(customBid) || nextMinimumBid;
+  const canAuctioneerBid = Boolean(
+    auction?.biddingMode === "AUCTIONEER" &&
+      auction.status === "LIVE" &&
+      currentLot?.status === "ACTIVE" &&
+      selectedAuctioneerTeam &&
+      currentLot.highestBidTeamId !== selectedAuctioneerTeam.id &&
+      selectedAuctioneerTeam.remainingPurse >= auctioneerProposedAmount &&
+      !(
+        auction.maxSquadSize &&
+        (selectedAuctioneerTeam.squadSize ?? 0) >= auction.maxSquadSize
+      ) &&
+      auctioneerProposedAmount >= nextMinimumBid &&
+      !isMutating
+  );
+
+  return (
+    <AppShell
+      wide
+      title={auction?.name ?? "Live Auction Room"}
+      subtitle={
+        auction
+          ? auction.biddingMode === "TEAM_OWNER"
+            ? "Team Owner Bidding Mode · Real-Time Sync"
+            : "Auctioneer-Controlled Bidding Mode · Real-Time Sync"
+          : "Connecting to auction room..."
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusIndicator status={connectionStatus} />
+          {auction && (
+            <Link to={`/auctions/${auction.id}/display`}>
+              <Button size="sm" variant="outline">
+                <Monitor className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Projector View</span>
+              </Button>
+            </Link>
+          )}
+        </div>
+      }
+    >
+      {isLoading ? (
+        <div className="grid gap-6 lg:grid-cols-12">
+          <Skeleton className="h-[420px] lg:col-span-8" />
+          <Skeleton className="h-[420px] lg:col-span-4" />
+        </div>
+      ) : !auction ? (
+        <EmptyState
+          icon={<Gavel className="h-5 w-5" />}
+          title="Auction room unavailable"
+          description="Verify your active league selection or return to the auctions list."
+          action={
+            <Link to="/auctions">
+              <Button variant="secondary">Back to Auctions</Button>
+            </Link>
+          }
+        />
+      ) : (
+        <div className="space-y-5 pb-24 lg:pb-0">
+          {/* Control Strip + Status Banner */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kp-border bg-kp-surface px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Badge
+                variant={
+                  auction.status === "LIVE"
+                    ? "live"
+                    : auction.status === "PAUSED"
+                    ? "paused"
+                    : auction.status === "COMPLETED"
+                    ? "completed"
+                    : "upcoming"
+                }
+                dot={auction.status === "LIVE"}
+              >
+                {auction.status}
+              </Badge>
+              <Badge variant="neutral">
+                {auction.biddingMode === "TEAM_OWNER"
+                  ? "Team Owner Mode"
+                  : "Auctioneer Mode"}
+              </Badge>
+              <span className="text-xs text-kp-text-muted tabular-nums">
+                Increment: {formatCurrency(auction.bidIncrement)}
+              </span>
+            </div>
+
+            {canControlAuction && (
+              <div className="flex flex-wrap items-center gap-2">
+                {auction.status === "DRAFT" && (
+                  <Button
+                    size="sm"
+                    variant="success"
+                    loading={isMutating}
+                    onClick={() => void runLifecycleAction("start")}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Start Auction
+                  </Button>
+                )}
+                {auction.status === "LIVE" && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={isMutating}
+                    onClick={() => void runLifecycleAction("pause")}
+                  >
+                    <Pause className="h-3.5 w-3.5" />
+                    Pause
+                  </Button>
+                )}
+                {auction.status === "PAUSED" && (
+                  <Button
+                    size="sm"
+                    variant="success"
+                    loading={isMutating}
+                    onClick={() => void runLifecycleAction("resume")}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Resume
+                  </Button>
+                )}
+                {auction.status === "LIVE" && !currentLot && (
+                  <Button
+                    size="sm"
+                    loading={isMutating}
+                    onClick={() => void runLifecycleAction("next-lot")}
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    Next Lot
+                  </Button>
+                )}
+                {auction.status !== "COMPLETED" && !currentLot && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    loading={isMutating}
+                    onClick={() => void runLifecycleAction("complete")}
+                  >
+                    Complete Auction
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Outcome Toast Banner (SOLD / UNSOLD) */}
+          {outcomeBanner && (
+            <div
+              className={cn(
+                "flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-semibold",
+                outcomeBanner.outcome === "SOLD"
+                  ? "border-kp-emerald/40 bg-kp-emerald-bg text-kp-emerald"
+                  : "border-kp-red/40 bg-kp-red-bg text-kp-red"
+              )}
+            >
+              <div className="flex items-center gap-2.5">
+                {outcomeBanner.outcome === "SOLD" ? (
+                  <CheckCircle2 className="h-5 w-5 shrink-0" />
+                ) : (
+                  <XCircle className="h-5 w-5 shrink-0" />
+                )}
+                <span>
+                  {outcomeBanner.outcome === "SOLD"
+                    ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} for ${formatCurrency(
+                        outcomeBanner.finalPrice
+                      )}`
+                    : `${outcomeBanner.playerName} went UNSOLD`}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Main Grid: Active Lot + Bidding Console (left 8 cols) & Teams/Activity (right 4 cols) */}
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* Left 8 columns */}
+            <div className="space-y-5 lg:col-span-8">
+              {auction.status === "COMPLETED" ? (
+                <Card padding="lg" className="text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-kp-emerald/30 bg-kp-emerald-bg text-kp-emerald">
+                    <Trophy className="h-6 w-6" />
+                  </div>
+                  <h2 className="mt-4 text-xl font-bold text-kp-text">
+                    Auction Completed
+                  </h2>
+                  <p className="mt-1 text-[13px] text-kp-text-secondary">
+                    All queued player lots have concluded. Review final acquisitions and
+                    purse summaries in Reports.
+                  </p>
+                  <div className="mt-5 flex justify-center gap-3">
+                    <Link to="/reports">
+                      <Button>View Auction Results</Button>
+                    </Link>
+                    <Link to={`/auctions/${auction.id}/config`}>
+                      <Button variant="outline">Re-auction Unsold Players</Button>
+                    </Link>
+                  </div>
+                </Card>
+              ) : !currentLot ? (
+                <EmptyState
+                  icon={<Gavel className="h-5 w-5" />}
+                  title={
+                    auction.status === "DRAFT"
+                      ? "Auction has not started yet"
+                      : "Waiting for next player lot"
+                  }
+                  description={
+                    auction.status === "DRAFT"
+                      ? "Press Start Auction when teams and players are ready."
+                      : "Activate the next pending lot to continue bidding."
+                  }
+                />
+              ) : (
+                <>
+                  {/* Active Player + Current Bid Hero + Countdown */}
+                  <Card variant="elevated" padding="lg">
+                    <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+                      {/* Active Player Identity */}
+                      <div className="flex items-start gap-4">
+                        {currentLot.player.imageUrl ? (
+                          <img
+                            src={currentLot.player.imageUrl}
+                            alt={currentLot.player.name}
+                            className="h-20 w-20 shrink-0 rounded-2xl border border-kp-border-strong object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-kp-border-strong bg-kp-surface text-xl font-bold text-kp-text">
+                            {getInitials(currentLot.player.name)}
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="active">Lot #{currentLot.lotNumber}</Badge>
+                            <Badge variant="neutral">{currentLot.player.role}</Badge>
+                            {currentLot.player.category && (
+                              <Badge variant="neutral">
+                                {currentLot.player.category}
+                              </Badge>
+                            )}
+                          </div>
+                          <h2 className="mt-2 text-2xl font-bold tracking-tight text-kp-text md:text-[32px]">
+                            {currentLot.player.name}
+                          </h2>
+                          <p className="mt-1 text-xs text-kp-text-secondary tabular-nums">
+                            Base Price: {formatCurrency(currentLot.basePrice)} · Matches{" "}
+                            {statText(currentLot.player.statistics, ["matches"])} · Runs{" "}
+                            {statText(currentLot.player.statistics, ["runs"])} · Wickets{" "}
+                            {statText(currentLot.player.statistics, ["wickets"])}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Server-Authoritative Countdown Timer */}
+                      <div
+                        className={cn(
+                          "flex shrink-0 items-center gap-3 rounded-xl border px-4 py-3",
+                          timerTone
+                        )}
+                      >
+                        <Clock className="h-5 w-5" />
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.08em]">
+                            {auction.status === "PAUSED" ? "Paused" : "Time Left"}
+                          </div>
+                          <div className="text-2xl font-bold leading-none tabular-nums">
+                            {remainingSeconds}s
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Current Highest Bid Hero */}
+                    <div
+                      key={bidPulseKey}
+                      className="mt-6 grid gap-4 rounded-xl border border-kp-border-strong bg-kp-surface p-5 sm:grid-cols-2 sm:items-center"
+                    >
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-kp-text-muted">
+                          {currentLot.currentBid > 0
+                            ? "Current Highest Bid"
+                            : "Opening Base Bid"}
+                        </div>
+                        <div className="mt-1 text-4xl font-bold tracking-tight text-kp-emerald tabular-nums md:text-[44px]">
+                          {formatCurrency(
+                            currentLot.currentBid > 0
+                              ? currentLot.currentBid
+                              : currentLot.basePrice
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="sm:text-right">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-kp-text-muted">
+                          Highest Bidding Team
+                        </div>
+                        {currentLot.highestBidTeam ? (
+                          <div className="mt-1 inline-flex items-center gap-2 rounded-lg border border-kp-emerald/30 bg-kp-emerald-bg px-3 py-1.5 text-sm font-semibold text-kp-emerald">
+                            <span>{currentLot.highestBidTeam.name}</span>
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-sm font-medium text-kp-text-secondary">
+                            Awaiting opening bid
+                          </div>
+                        )}
+                        <div className="mt-1.5 text-xs text-kp-text-muted tabular-nums">
+                          Next valid bid: {formatCurrency(nextMinimumBid)}
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+
+                  {/* Option B: Auctioneer-Controlled Bidding Console */}
+                  {auction.biddingMode === "AUCTIONEER" && canControlAuction && (
+                    <Card>
+                      <CardHeader>
+                        <div>
+                          <CardTitle>Auctioneer Control Console</CardTitle>
+                          <CardDescription>
+                            Select the signalling team, verify their purse, and submit
+                            the bid on their behalf.
+                          </CardDescription>
+                        </div>
+                        <Badge variant="active">Auctioneer Mode</Badge>
+                      </CardHeader>
+
+                      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {teams.map((team) => {
+                          const isSelected = selectedTeamId === team.id;
+                          const isLeading = currentLot.highestBidTeamId === team.id;
+                          const cannotAfford = team.remainingPurse < nextMinimumBid;
+                          return (
+                            <button
+                              key={team.id}
+                              type="button"
+                              onClick={() => setSelectedTeamId(team.id)}
+                              className={cn(
+                                "flex flex-col rounded-xl border p-3 text-left transition-all duration-150",
+                                isSelected
+                                  ? "border-kp-emerald bg-kp-emerald-bg/60"
+                                  : "border-kp-border-strong bg-kp-surface-muted hover:border-kp-border-hover",
+                                isLeading && "opacity-75"
+                              )}
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <span className="truncate text-[13px] font-semibold text-kp-text">
+                                  {team.name}
+                                </span>
+                                {isLeading && <Badge variant="live">Leading</Badge>}
+                              </div>
+                              <div
+                                className={cn(
+                                  "mt-1 text-xs tabular-nums",
+                                  cannotAfford ? "text-kp-red" : "text-kp-text-secondary"
+                                )}
+                              >
+                                Purse: {formatCompactCurrency(team.remainingPurse)} ·{" "}
+                                {team.squadSize ?? 0} players
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="mt-4 flex flex-col gap-3 rounded-xl border border-kp-border bg-kp-surface-muted p-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="flex flex-wrap items-end gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="auctioneer-bid-input"
+                              className="mb-1 block text-xs font-medium text-kp-text-secondary"
+                            >
+                              Bid Amount (₹)
+                            </label>
+                            <input
+                              id="auctioneer-bid-input"
+                              type="number"
+                              value={customBid}
+                              onChange={(e) => setCustomBid(e.target.value)}
+                              className="h-10 w-40 rounded-lg border border-kp-border-strong bg-kp-surface px-3 text-sm font-semibold text-kp-text tabular-nums"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            size="md"
+                            variant="outline"
+                            onClick={() =>
+                              setCustomBid(
+                                String(auctioneerProposedAmount + auction.bidIncrement)
+                              )
+                            }
+                          >
+                            +{formatCompactCurrency(auction.bidIncrement)}
+                          </Button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="lg"
+                            disabled={!canAuctioneerBid}
+                            loading={isMutating}
+                            onClick={() =>
+                              void placeBid({
+                                teamId: selectedTeamId,
+                                lotId: currentLot.id,
+                                expectedCurrentBid: currentLot.currentBid,
+                                amount: auctioneerProposedAmount,
+                              })
+                            }
+                          >
+                            <Gavel className="h-4 w-4" />
+                            {selectedAuctioneerTeam
+                              ? `Place Bid for ${selectedAuctioneerTeam.shortName || selectedAuctioneerTeam.name}`
+                              : "Select Team to Bid"}
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
+
+                  {/* Option A: Team Owner Desktop Panel */}
+                  {auction.biddingMode === "TEAM_OWNER" && myTeam && (
+                    <Card className="hidden lg:block">
+                      <CardHeader>
+                        <div>
+                          <CardTitle>My Team Bidding ({myTeam.name})</CardTitle>
+                          <CardDescription className="tabular-nums">
+                            Remaining Purse: {formatCurrency(myTeam.remainingPurse)} ·
+                            Squad: {myTeam.squadSize ?? 0}
+                            {auction.maxSquadSize ? ` / ${auction.maxSquadSize}` : ""}
+                          </CardDescription>
+                        </div>
+                        {isMyTeamLeading ? (
+                          <Badge variant="live" dot>
+                            Leading Bid
+                          </Badge>
+                        ) : currentLot.highestBidTeamId ? (
+                          <Badge variant="active">Outbid</Badge>
+                        ) : null}
+                      </CardHeader>
+
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="text-xs text-kp-text-secondary">
+                          {isMyTeamLeading
+                            ? "Your team currently holds the highest bid for this player."
+                            : myTeamSquadFull
+                            ? "Maximum squad size reached."
+                            : myTeamInsufficientPurse
+                            ? "Insufficient remaining purse for the next bid."
+                            : `Click below to place the next confirmed bid of ${formatCurrency(
+                                nextMinimumBid
+                              )}.`}
+                        </div>
+
+                        <Button
+                          size="auction"
+                          variant="success"
+                          disabled={!canOwnerBid}
+                          loading={isMutating}
+                          onClick={() =>
+                            void placeBid({
+                              teamId: myTeam.id,
+                              lotId: currentLot.id,
+                              expectedCurrentBid: currentLot.currentBid,
+                              amount: nextMinimumBid,
+                            })
+                          }
+                        >
+                          <Gavel className="h-5 w-5" />
+                          BID {formatCurrency(nextMinimumBid)}
+                        </Button>
+                      </div>
+                    </Card>
+                  )}
+
+                  {/* Admin / Auctioneer Finalization Actions (Both Modes) */}
+                  {canControlAuction && currentLot.status === "ACTIVE" && (
+                    <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-kp-border bg-kp-surface px-4 py-3">
+                      <span className="mr-auto text-xs text-kp-text-secondary">
+                        Manual hammer controls (auto-finalizes when timer hits 0s)
+                      </span>
+                      <Button
+                        variant="destructive"
+                        size="md"
+                        disabled={isMutating}
+                        onClick={() =>
+                          void runLifecycleAction("unsold", {
+                            lotId: currentLot.id,
+                            autoAdvance: true,
+                          })
+                        }
+                      >
+                        <XCircle className="h-4 w-4" />
+                        Mark UNSOLD
+                      </Button>
+                      <Button
+                        variant="success"
+                        size="md"
+                        disabled={!currentLot.highestBidTeamId || isMutating}
+                        onClick={() => setConfirmSoldOpen(true)}
+                      >
+                        <CheckCircle2 className="h-4 w-4" />
+                        Confirm SOLD
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Upcoming Queue Preview */}
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Upcoming Queue</CardTitle>
+                    <CardDescription>
+                      Next players scheduled in this auction.
+                    </CardDescription>
+                  </div>
+                  <Badge variant="neutral">{upcomingLots.length} pending</Badge>
+                </CardHeader>
+                {upcomingLots.length === 0 ? (
+                  <p className="text-[13px] text-kp-text-muted">
+                    No more pending players in the queue.
+                  </p>
+                ) : (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {upcomingLots.slice(0, 6).map((lot) => (
+                      <div
+                        key={lot.id}
+                        className="flex items-center justify-between rounded-lg border border-kp-border bg-kp-surface-muted px-3 py-2.5 text-[13px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-kp-text">
+                            #{lot.lotNumber} {lot.player.name}
+                          </div>
+                          <div className="text-[11px] text-kp-text-muted">
+                            {lot.player.role}
+                          </div>
+                        </div>
+                        <span className="shrink-0 font-medium tabular-nums">
+                          {formatCompactCurrency(lot.basePrice)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+
+            {/* Right 4 columns: Team Standings + Live Activity Feed */}
+            <div className="space-y-5 lg:col-span-4">
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Participating Teams</CardTitle>
+                    <CardDescription>Live purse &amp; squad status</CardDescription>
+                  </div>
+                  <Users className="h-4 w-4 text-kp-text-muted" />
+                </CardHeader>
+                <div className="space-y-2.5">
+                  {teams.map((team) => {
+                    const isLeading = currentLot?.highestBidTeamId === team.id;
+                    return (
+                      <div
+                        key={team.id}
+                        className={cn(
+                          "flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-[13px] transition-colors",
+                          isLeading
+                            ? "border-kp-emerald/45 bg-kp-emerald-bg"
+                            : "border-kp-border bg-kp-surface-muted"
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-semibold text-kp-text">
+                            <span className="truncate">{team.name}</span>
+                            {isLeading && <Badge variant="live">Lead</Badge>}
+                          </div>
+                          <div className="text-[11px] text-kp-text-muted tabular-nums">
+                            Squad: {team.squadSize ?? 0}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right font-bold text-kp-text tabular-nums">
+                          {formatCompactCurrency(team.remainingPurse)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <div>
+                    <CardTitle>Bid Activity Feed</CardTitle>
+                    <CardDescription>Confirmed bids for current lot</CardDescription>
+                  </div>
+                </CardHeader>
+                {(currentLot?.bids?.length ?? 0) === 0 ? (
+                  <p className="text-[13px] text-kp-text-muted">
+                    No bids placed yet on the active lot.
+                  </p>
+                ) : (
+                  <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                    {currentLot?.bids?.map((bid) => (
+                      <div
+                        key={bid.id}
+                        className="flex items-center justify-between rounded-lg border border-kp-border bg-kp-surface-muted px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold text-kp-text">
+                            {bid.team?.name ?? "Team"}
+                          </div>
+                          <div className="text-[11px] text-kp-text-muted">
+                            {bid.placedByUser?.name ?? "Bidder"} ·{" "}
+                            {formatTime(bid.createdAt)}
+                          </div>
+                        </div>
+                        <div className="shrink-0 font-bold text-kp-emerald tabular-nums">
+                          {formatCurrency(bid.amount)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          </div>
+
+          {/* Mobile-First Sticky Team Owner Bid Bar (Section 10.9) */}
+          {auction.biddingMode === "TEAM_OWNER" && myTeam && currentLot && (
+            <div className="kp-glass-strong fixed inset-x-0 bottom-0 z-40 border-t p-3 lg:hidden">
+              <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-kp-text">
+                    <span className="truncate">{myTeam.name}</span>
+                    {isMyTeamLeading && <Badge variant="live">Leading</Badge>}
+                  </div>
+                  <div className="text-[11px] text-kp-text-secondary tabular-nums">
+                    Purse: {formatCompactCurrency(myTeam.remainingPurse)} · Squad:{" "}
+                    {myTeam.squadSize ?? 0}
+                  </div>
+                  {(myTeamInsufficientPurse || myTeamSquadFull) && (
+                    <div className="mt-0.5 flex items-center gap-1 text-[11px] text-kp-red">
+                      <AlertCircle className="h-3 w-3" />
+                      {myTeamSquadFull ? "Squad full" : "Insufficient purse"}
+                    </div>
+                  )}
+                </div>
+
+                <Button
+                  size="auction"
+                  variant="success"
+                  disabled={!canOwnerBid}
+                  loading={isMutating}
+                  onClick={() =>
+                    void placeBid({
+                      teamId: myTeam.id,
+                      lotId: currentLot.id,
+                      expectedCurrentBid: currentLot.currentBid,
+                      amount: nextMinimumBid,
+                    })
+                  }
+                >
+                  BID {formatCompactCurrency(nextMinimumBid)}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Confirm SOLD Dialog (Section 8.7) */}
+          <Dialog
+            open={confirmSoldOpen}
+            onClose={() => setConfirmSoldOpen(false)}
+            title="Confirm player sale?"
+            description="Review the final sale details before deducting purse."
+          >
+            {currentLot && (
+              <div className="space-y-4">
+                <div className="space-y-2 rounded-xl border border-kp-border bg-kp-surface-muted p-4 text-[13px]">
+                  <div className="flex justify-between">
+                    <span className="text-kp-text-secondary">Player</span>
+                    <span className="font-semibold text-kp-text">
+                      {currentLot.player.name}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-kp-text-secondary">Winning Team</span>
+                    <span className="font-semibold text-kp-emerald">
+                      {currentLot.highestBidTeam?.name ?? "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-kp-text-secondary">Final Price</span>
+                    <span className="text-base font-bold text-kp-emerald tabular-nums">
+                      {formatCurrency(currentLot.currentBid)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2.5">
+                  <Button
+                    variant="outline"
+                    onClick={() => setConfirmSoldOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="success"
+                    loading={isMutating}
+                    onClick={async () => {
+                      await runLifecycleAction("sold", {
+                        lotId: currentLot.id,
+                        autoAdvance: true,
+                      });
+                      setConfirmSoldOpen(false);
+                    }}
+                  >
+                    Confirm SOLD
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Dialog>
+        </div>
+      )}
+    </AppShell>
+  );
+}

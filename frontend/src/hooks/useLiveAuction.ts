@@ -1,0 +1,316 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
+import { api, ApiError } from "@/services/api";
+import { createAuctionSocket } from "@/services/socket";
+import type { ConnectionStatus, LiveAuctionState } from "@/types";
+
+interface FinalizedPayload {
+  auctionId: string;
+  lotId: string;
+  playerId: string;
+  winningTeamId?: string | null;
+  finalPrice?: number | null;
+}
+
+export interface LotOutcomeBanner {
+  outcome: "SOLD" | "UNSOLD";
+  playerName: string;
+  teamName?: string;
+  finalPrice?: number | null;
+}
+
+export function useLiveAuction(leagueId: string | null, auctionId: string) {
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [liveState, setLiveState] = useState<LiveAuctionState | null>(null);
+  const [connectionStatus, setConnectionStatus] =
+    useState<ConnectionStatus>("CONNECTING");
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
+  const [bidPulseKey, setBidPulseKey] = useState(0);
+  const [outcomeBanner, setOutcomeBanner] = useState<LotOutcomeBanner | null>(null);
+  const [isMutating, setIsMutating] = useState(false);
+
+  const socketRef = useRef<ReturnType<typeof createAuctionSocket> | null>(null);
+  const latestStateRef = useRef<LiveAuctionState | null>(null);
+
+  const applyServerState = useCallback((next: LiveAuctionState) => {
+    latestStateRef.current = next;
+    setLiveState(next);
+    if (next.serverTime) {
+      const parsedServer = Date.parse(next.serverTime);
+      if (!Number.isNaN(parsedServer)) {
+        setServerOffsetMs(parsedServer - Date.now());
+      }
+    }
+  }, []);
+
+  const initialQuery = useQuery({
+    queryKey: ["live-auction-state", leagueId, auctionId],
+    queryFn: () =>
+      api.get<LiveAuctionState>(
+        `/leagues/${leagueId}/auctions/${auctionId}/state`
+      ),
+    enabled: Boolean(leagueId && auctionId),
+  });
+
+  useEffect(() => {
+    if (initialQuery.data) {
+      applyServerState(initialQuery.data);
+    }
+  }, [initialQuery.data, applyServerState]);
+
+  // Countdown tick based on server-adjusted clock
+  useEffect(() => {
+    const lot = liveState?.auction.currentLot;
+    const status = liveState?.auction.status;
+
+    if (!lot || status === "COMPLETED" || status === "DRAFT") {
+      setRemainingSeconds(0);
+      return;
+    }
+
+    if (status === "PAUSED") {
+      const pausedMs = lot.pausedRemainingMs ?? 0;
+      setRemainingSeconds(Math.max(0, Math.ceil(pausedMs / 1000)));
+      return;
+    }
+
+    const computeRemaining = () => {
+      if (!lot.deadlineAt) return 0;
+      const deadlineMs = Date.parse(lot.deadlineAt);
+      if (Number.isNaN(deadlineMs)) return 0;
+      const diffMs = deadlineMs - (Date.now() + serverOffsetMs);
+      return Math.max(0, Math.ceil(diffMs / 1000));
+    };
+
+    setRemainingSeconds(computeRemaining());
+    const interval = setInterval(() => {
+      setRemainingSeconds(computeRemaining());
+    }, 200);
+
+    return () => clearInterval(interval);
+  }, [
+    liveState?.auction.status,
+    liveState?.auction.currentLot,
+    serverOffsetMs,
+  ]);
+
+  // Auto-clear outcome banner after 4.5s
+  useEffect(() => {
+    if (!outcomeBanner) return;
+    const timer = setTimeout(() => setOutcomeBanner(null), 4500);
+    return () => clearTimeout(timer);
+  }, [outcomeBanner]);
+
+  // Socket.IO lifecycle & room sync
+  useEffect(() => {
+    if (!auctionId || !token) {
+      setConnectionStatus("OFFLINE");
+      return;
+    }
+
+    setConnectionStatus("CONNECTING");
+    const socket = createAuctionSocket(token);
+    socketRef.current = socket;
+
+    const joinRoom = () => {
+      socket.emit(
+        "auction:join",
+        { auctionId, leagueId: leagueId ?? undefined },
+        (ack: { success: boolean; data?: LiveAuctionState; error?: string }) => {
+          if (ack?.success && ack.data) {
+            applyServerState(ack.data);
+          }
+        }
+      );
+    };
+
+    socket.on("connect", () => {
+      setConnectionStatus("LIVE");
+      joinRoom();
+    });
+
+    socket.on("disconnect", () => {
+      setConnectionStatus("RECONNECTING");
+    });
+
+    socket.io.on("reconnect_attempt", () => {
+      setConnectionStatus("RECONNECTING");
+    });
+
+    socket.io.on("reconnect_failed", () => {
+      setConnectionStatus("OFFLINE");
+    });
+
+    socket.on("connect_error", () => {
+      setConnectionStatus("OFFLINE");
+    });
+
+    socket.on("auction:state", (state: LiveAuctionState) => {
+      applyServerState(state);
+    });
+
+    socket.on("auction:started", (state: LiveAuctionState) => {
+      applyServerState(state);
+      toast.success("Auction is now LIVE");
+    });
+
+    socket.on("auction:paused", (state: LiveAuctionState) => {
+      applyServerState(state);
+      toast.info("Auction paused");
+    });
+
+    socket.on("auction:resumed", (state: LiveAuctionState) => {
+      applyServerState(state);
+      toast.success("Auction resumed");
+    });
+
+    socket.on("bid:placed", () => {
+      setBidPulseKey((k) => k + 1);
+    });
+
+    socket.on(
+      "bid:rejected",
+      (payload: { code?: string; message?: string }) => {
+        if (payload?.message) {
+          toast.error(payload.message);
+        }
+      }
+    );
+
+    socket.on("auction:player_sold", (payload: FinalizedPayload) => {
+      const current = latestStateRef.current;
+      const lot = current?.auction.lots?.find((l) => l.id === payload.lotId);
+      const team = current?.teams.find((t) => t.id === payload.winningTeamId);
+      setOutcomeBanner({
+        outcome: "SOLD",
+        playerName: lot?.player.name ?? "Player",
+        teamName: team?.name ?? "Winning Team",
+        finalPrice: payload.finalPrice,
+      });
+    });
+
+    socket.on("auction:player_unsold", (payload: FinalizedPayload) => {
+      const current = latestStateRef.current;
+      const lot = current?.auction.lots?.find((l) => l.id === payload.lotId);
+      setOutcomeBanner({
+        outcome: "UNSOLD",
+        playerName: lot?.player.name ?? "Player",
+      });
+    });
+
+    socket.on("auction:completed", () => {
+      toast.success("Auction completed");
+    });
+
+    return () => {
+      socket.emit("auction:leave", { auctionId });
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [auctionId, leagueId, token, applyServerState]);
+
+  const placeBid = useCallback(
+    async (payload: {
+      teamId?: string;
+      lotId?: string;
+      expectedCurrentBid?: number;
+      amount?: number;
+    }) => {
+      const socket = socketRef.current;
+      setIsMutating(true);
+      try {
+        if (socket && socket.connected) {
+          const response = await new Promise<{
+            success: boolean;
+            data?: LiveAuctionState;
+            error?: { message: string };
+          }>((resolve) => {
+            socket.emit("bid:place", { auctionId, ...payload }, resolve);
+          });
+
+          if (!response.success) {
+            throw new Error(response.error?.message || "Bid rejected");
+          }
+
+          if (response.data) {
+            applyServerState(response.data);
+          }
+          setBidPulseKey((k) => k + 1);
+          return;
+        }
+
+        if (!leagueId) {
+          throw new Error("Active league context is required");
+        }
+        const res = await api.post<LiveAuctionState>(
+          `/leagues/${leagueId}/auctions/${auctionId}/bids`,
+          payload
+        );
+        applyServerState(res);
+        setBidPulseKey((k) => k + 1);
+      } catch (err) {
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+            ? err.message
+            : "Failed to place bid";
+        toast.error(message);
+        throw err;
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [auctionId, leagueId, applyServerState]
+  );
+
+  const runLifecycleAction = useCallback(
+    async (
+      endpoint: "start" | "pause" | "resume" | "next-lot" | "sold" | "unsold" | "complete",
+      body?: unknown
+    ) => {
+      if (!leagueId) return;
+      setIsMutating(true);
+      try {
+        const res = await api.post<
+          LiveAuctionState & { state?: LiveAuctionState }
+        >(`/leagues/${leagueId}/auctions/${auctionId}/${endpoint}`, body);
+        const nextState = res.state ?? res;
+        if (nextState?.auction) {
+          applyServerState(nextState);
+        }
+        await queryClient.invalidateQueries({ queryKey: ["auctions", leagueId] });
+      } catch (err) {
+        toast.error(
+          err instanceof ApiError ? err.message : "Action could not be completed"
+        );
+      } finally {
+        setIsMutating(false);
+      }
+    },
+    [leagueId, auctionId, applyServerState, queryClient]
+  );
+
+  const effectiveLeagueId = useMemo(
+    () => liveState?.auction.leagueId ?? leagueId,
+    [liveState?.auction.leagueId, leagueId]
+  );
+
+  return {
+    liveState,
+    effectiveLeagueId,
+    isLoading: initialQuery.isLoading && !liveState,
+    connectionStatus,
+    remainingSeconds,
+    bidPulseKey,
+    outcomeBanner,
+    isMutating,
+    placeBid,
+    runLifecycleAction,
+  };
+}
