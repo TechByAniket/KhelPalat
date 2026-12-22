@@ -16,6 +16,8 @@ import { AdminDashboardPage } from "@/pages/admin/AdminDashboardPage";
 import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
+import { LeagueDetailPage } from "@/pages/leagues/LeagueDetailPage";
+import { LeaguesPage } from "@/pages/leagues/LeaguesPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -79,10 +81,8 @@ export function App() {
 
                 <Route element={<ProtectedRoute />}>
                   <Route path="/dashboard" element={<AdminDashboardPage />} />
-                  <Route
-                    path="/leagues"
-                    element={<AuthenticatedWorkspaceStub sectionTitle="Leagues" />}
-                  />
+                  <Route path="/leagues" element={<LeaguesPage />} />
+                  <Route path="/leagues/:leagueId" element={<LeagueDetailPage />} />
                   <Route
                     path="/teams"
                     element={<AuthenticatedWorkspaceStub sectionTitle="Teams" />}
