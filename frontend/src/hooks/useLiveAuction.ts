@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { api, ApiError } from "@/services/api";
 import { createAuctionSocket } from "@/services/socket";
-import type { ConnectionStatus, LiveAuctionState } from "@/types";
+import type { BidPlacedResult, ConnectionStatus, LiveAuctionState } from "@/types";
 
 interface FinalizedPayload {
   auctionId: string;
@@ -46,6 +46,61 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         setServerOffsetMs(parsedServer - Date.now());
       }
     }
+  }, []);
+
+  const applyBidDelta = useCallback((delta: BidPlacedResult) => {
+    if (delta.serverTime) {
+      const parsedServer = Date.parse(delta.serverTime);
+      if (!Number.isNaN(parsedServer)) {
+        setServerOffsetMs(parsedServer - Date.now());
+      }
+    }
+
+    setLiveState((prev) => {
+      if (!prev || prev.auction.id !== delta.auctionId) {
+        return prev;
+      }
+
+      const patchLot = <T extends NonNullable<LiveAuctionState["auction"]["currentLot"]>>(
+        lot: T
+      ): T => {
+        if (lot.id !== delta.lotId) return lot;
+        const existingBids = lot.bids ?? [];
+        return {
+          ...lot,
+          currentBid: delta.currentBid,
+          highestBidTeamId: delta.highestBidTeamId,
+          highestBidTeam: delta.highestBidTeam,
+          deadlineAt: delta.deadlineAt ?? lot.deadlineAt,
+          bids: [delta.bid, ...existingBids.filter((b) => b.id !== delta.bid.id)].slice(
+            0,
+            15
+          ),
+        };
+      };
+
+      const nextCurrentLot = prev.auction.currentLot
+        ? patchLot(prev.auction.currentLot)
+        : prev.auction.currentLot;
+      const nextLots = prev.auction.lots?.map((l) =>
+        l.id === delta.lotId ? patchLot(l) : l
+      );
+
+      const nextState: LiveAuctionState = {
+        ...prev,
+        serverTime: delta.serverTime || prev.serverTime,
+        auction: {
+          ...prev.auction,
+          currentLot: nextCurrentLot,
+          lots: nextLots,
+        },
+      };
+
+      latestStateRef.current = nextState;
+      return nextState;
+    });
+
+    setBidPulseKey((k) => k + 1);
   }, []);
 
   const initialQuery = useQuery({
@@ -171,9 +226,51 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
       toast.success("Auction resumed");
     });
 
-    socket.on("bid:placed", () => {
-      setBidPulseKey((k) => k + 1);
+    socket.on("bid:placed", (delta: BidPlacedResult) => {
+      if (delta?.lotId && delta?.bid) {
+        applyBidDelta(delta);
+      } else {
+        setBidPulseKey((k) => k + 1);
+      }
     });
+
+    socket.on(
+      "auction:timer_updated",
+      (payload: {
+        auctionId: string;
+        lotId?: string;
+        deadlineAt?: string;
+        serverTime?: string;
+      }) => {
+        if (payload.serverTime) {
+          const parsedServer = Date.parse(payload.serverTime);
+          if (!Number.isNaN(parsedServer)) {
+            setServerOffsetMs(parsedServer - Date.now());
+          }
+        }
+        if (payload.deadlineAt) {
+          setLiveState((prev) => {
+            if (!prev || prev.auction.id !== payload.auctionId) return prev;
+            const currentLot = prev.auction.currentLot;
+            if (!currentLot || (payload.lotId && currentLot.id !== payload.lotId)) {
+              return prev;
+            }
+            const nextState: LiveAuctionState = {
+              ...prev,
+              auction: {
+                ...prev.auction,
+                currentLot: {
+                  ...currentLot,
+                  deadlineAt: payload.deadlineAt,
+                },
+              },
+            };
+            latestStateRef.current = nextState;
+            return nextState;
+          });
+        }
+      }
+    );
 
     socket.on(
       "bid:rejected",
@@ -214,7 +311,7 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [auctionId, leagueId, token, applyServerState]);
+  }, [auctionId, leagueId, token, applyServerState, applyBidDelta]);
 
   const placeBid = useCallback(
     async (payload: {
@@ -229,7 +326,7 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         if (socket && socket.connected) {
           const response = await new Promise<{
             success: boolean;
-            data?: LiveAuctionState;
+            data?: BidPlacedResult;
             error?: { message: string };
           }>((resolve) => {
             socket.emit("bid:place", { auctionId, ...payload }, resolve);
@@ -240,21 +337,19 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
           }
 
           if (response.data) {
-            applyServerState(response.data);
+            applyBidDelta(response.data);
           }
-          setBidPulseKey((k) => k + 1);
           return;
         }
 
         if (!effectiveLeagueId) {
           throw new Error("Active league context is required");
         }
-        const res = await api.post<LiveAuctionState>(
+        const res = await api.post<BidPlacedResult>(
           `/leagues/${effectiveLeagueId}/auctions/${auctionId}/bids`,
           payload
         );
-        applyServerState(res);
-        setBidPulseKey((k) => k + 1);
+        applyBidDelta(res);
       } catch (err) {
         const message =
           err instanceof ApiError
@@ -268,7 +363,7 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         setIsMutating(false);
       }
     },
-    [auctionId, effectiveLeagueId, applyServerState]
+    [auctionId, effectiveLeagueId, applyBidDelta]
   );
 
   const runLifecycleAction = useCallback(

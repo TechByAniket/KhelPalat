@@ -1,4 +1,5 @@
 import type {
+  BidPlacedResult,
   FinalizeLotResult,
   getLiveAuctionState,
 } from "../modules/auctions/auctionEngine.service";
@@ -56,30 +57,19 @@ export function broadcastAuctionResumed(auctionId: string, state: LiveState): vo
 
 export function broadcastBidPlaced(
   auctionId: string,
-  result: LiveState & { bid: unknown; timerExtended?: boolean }
+  result: BidPlacedResult
 ): void {
-  emitToAuctionRoom(auctionId, "bid:placed", {
-    auctionId,
-    bid: result.bid,
-    currentLot: result.auction.currentLot,
-    serverTime: result.serverTime,
-  });
+  emitToAuctionRoom(auctionId, "bid:placed", result);
 
-  if (result.timerExtended && result.auction.currentLot) {
+  if (result.timerExtended) {
     emitToAuctionRoom(auctionId, "auction:timer_updated", {
       auctionId,
-      lotId: result.auction.currentLot.id,
-      deadlineAt: result.auction.currentLot.deadlineAt,
+      lotId: result.lotId,
+      deadlineAt: result.deadlineAt,
       extended: true,
       serverTime: result.serverTime,
     });
   }
-
-  emitToAuctionRoom(auctionId, "auction:state", {
-    serverTime: result.serverTime,
-    auction: result.auction,
-    teams: result.teams,
-  });
 }
 
 export function broadcastLotFinalized(

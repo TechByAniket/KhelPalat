@@ -397,7 +397,75 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
   return getLiveAuctionState(leagueId, auctionId);
 }
 
-async function resolveBiddingTeam(
+export interface BidPlacedResult {
+  auctionId: string;
+  lotId: string;
+  currentBid: number;
+  highestBidTeamId: string;
+  highestBidTeam: {
+    id: string;
+    name: string;
+    shortName: string | null;
+  };
+  deadlineAt: string | null;
+  timerExtended: boolean;
+  serverTime: string;
+  bid: {
+    id: string;
+    auctionLotId: string;
+    teamId: string;
+    amount: number;
+    placedBy: string;
+    createdAt: string;
+    team: {
+      id: string;
+      name: string;
+      shortName: string | null;
+    };
+    placedByUser: {
+      id: string;
+      name: string;
+      role: UserRole;
+    };
+  };
+}
+
+interface LockedAuctionLotRow {
+  auctionId: string;
+  biddingMode: BiddingMode;
+  auctionStatus: AuctionStatus;
+  currentLotId: string | null;
+  bidIncrement: bigint;
+  extensionSeconds: number;
+  maxSquadSize: number | null;
+  lotId: string | null;
+  lotStatus: LotStatus | null;
+  basePrice: bigint | null;
+  currentBid: bigint | null;
+  highestBidTeamId: string | null;
+  deadlineAt: Date | null;
+}
+
+interface LockedTeamRow {
+  id: string;
+  name: string;
+  shortName: string | null;
+  remainingPurse: bigint;
+  squadSize: number;
+}
+
+interface InsertedBidRow {
+  id: string;
+  auctionLotId: string;
+  teamId: string;
+  amount: bigint;
+  placedBy: string;
+  createdAt: Date;
+  placedByName: string;
+  placedByRole: UserRole;
+}
+
+async function resolveAndLockBiddingTeam(
   tx: Prisma.TransactionClient,
   params: {
     leagueId: string;
@@ -406,7 +474,7 @@ async function resolveBiddingTeam(
     leagueRole?: LeagueRole;
     requestedTeamId?: string;
   }
-) {
+): Promise<LockedTeamRow> {
   const { leagueId, biddingMode, user, leagueRole, requestedTeamId } = params;
 
   if (biddingMode === BiddingMode.AUCTIONEER) {
@@ -431,26 +499,43 @@ async function resolveBiddingTeam(
       );
     }
 
-    const team = await tx.team.findFirst({
-      where: { id: requestedTeamId, leagueId },
-    });
+    const teams = await tx.$queryRaw<LockedTeamRow[]>`
+      SELECT
+        t.id,
+        t.name,
+        t.short_name AS "shortName",
+        t.remaining_purse AS "remainingPurse",
+        (SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) AS "squadSize"
+      FROM teams t
+      WHERE t.id = ${requestedTeamId}::uuid AND t.league_id = ${leagueId}::uuid
+      FOR UPDATE OF t
+    `;
 
-    if (!team) {
+    if (teams.length === 0) {
       throw new AppError("Team not found in this league", 404, "TEAM_NOT_FOUND");
     }
 
-    return team;
+    return teams[0];
   }
 
-  const ownedTeams = await tx.team.findMany({
-    where: {
-      leagueId,
-      OR: [
-        { ownerId: user.userId },
-        { members: { some: { userId: user.userId } } },
-      ],
-    },
-  });
+  const ownedTeams = await tx.$queryRaw<LockedTeamRow[]>`
+    SELECT
+      t.id,
+      t.name,
+      t.short_name AS "shortName",
+      t.remaining_purse AS "remainingPurse",
+      (SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) AS "squadSize"
+    FROM teams t
+    WHERE t.league_id = ${leagueId}::uuid
+      AND (
+        t.owner_id = ${user.userId}::uuid
+        OR EXISTS (
+          SELECT 1 FROM team_members tm
+          WHERE tm.team_id = t.id AND tm.user_id = ${user.userId}::uuid
+        )
+      )
+    FOR UPDATE OF t
+  `;
 
   if (ownedTeams.length === 0) {
     throw new AppError(
@@ -489,25 +574,40 @@ export async function placeBid(params: {
   user: { userId: string; role: UserRole };
   leagueRole?: LeagueRole;
   input: PlaceBidInput;
-}) {
+}): Promise<BidPlacedResult> {
   const { leagueId, auctionId, user, leagueRole, input } = params;
 
   const bidResult = await prisma.$transaction(
     async (tx) => {
-      // Lock auction row first to serialize bid placement against pause/finalization/lot transitions
-      const lockedAuctions = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      // Round-trip 1: Lock auction row FOR UPDATE and read active lot snapshot
+      const rows = await tx.$queryRaw<LockedAuctionLotRow[]>`
+        SELECT
+          a.id AS "auctionId",
+          a.bidding_mode AS "biddingMode",
+          a.status AS "auctionStatus",
+          a.current_lot_id AS "currentLotId",
+          a.bid_increment AS "bidIncrement",
+          a.extension_seconds AS "extensionSeconds",
+          a.max_squad_size AS "maxSquadSize",
+          al.id AS "lotId",
+          al.status AS "lotStatus",
+          al.base_price AS "basePrice",
+          al.current_bid AS "currentBid",
+          al.highest_bid_team_id AS "highestBidTeamId",
+          (al.deadline_at AT TIME ZONE 'UTC') AS "deadlineAt"
+        FROM auctions a
+        LEFT JOIN auction_lots al ON al.id = a.current_lot_id
+        WHERE a.id = ${auctionId}::uuid AND a.league_id = ${leagueId}::uuid
+        FOR UPDATE OF a
       `;
 
-      if (lockedAuctions.length === 0) {
+      if (rows.length === 0) {
         throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
       }
 
-      const auction = await tx.auction.findFirstOrThrow({
-        where: { id: auctionId, leagueId },
-      });
+      const row = rows[0];
 
-      if (auction.status !== AuctionStatus.LIVE) {
+      if (row.auctionStatus !== AuctionStatus.LIVE) {
         throw new AppError(
           "Bids can only be placed while the auction is live",
           400,
@@ -515,30 +615,24 @@ export async function placeBid(params: {
         );
       }
 
-      if (!auction.currentLotId) {
+      if (!row.currentLotId || !row.lotId) {
         throw new AppError("No active player lot to bid on", 400, "NO_ACTIVE_LOT");
       }
 
-      if (input.lotId && input.lotId !== auction.currentLotId) {
+      if (input.lotId && input.lotId !== row.currentLotId) {
         throw new AppError("Active player lot has changed", 409, "STALE_LOT");
       }
 
-      // Lock active lot row before evaluating currentBid, highestBidTeamId, and deadlineAt
-      await tx.$queryRaw`
-        SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
-      `;
-
-      const lot = await tx.auctionLot.findUnique({
-        where: { id: auction.currentLotId },
-      });
-
-      if (!lot || lot.status !== LotStatus.ACTIVE) {
+      if (row.lotStatus !== LotStatus.ACTIVE) {
         throw new AppError("Active lot is not open for bidding", 400, "LOT_NOT_ACTIVE");
       }
 
+      const currentBid = row.currentBid ?? 0n;
+      const basePrice = row.basePrice ?? 0n;
+
       if (
         input.expectedCurrentBid !== undefined &&
-        lot.currentBid !== BigInt(input.expectedCurrentBid)
+        currentBid !== BigInt(input.expectedCurrentBid)
       ) {
         throw new AppError(
           "Current bid changed before your request arrived",
@@ -547,7 +641,7 @@ export async function placeBid(params: {
         );
       }
 
-      if (lot.deadlineAt && lot.deadlineAt.getTime() <= Date.now()) {
+      if (row.deadlineAt && row.deadlineAt.getTime() <= Date.now()) {
         throw new AppError(
           "Bidding timer has expired for the current lot",
           400,
@@ -555,24 +649,16 @@ export async function placeBid(params: {
         );
       }
 
-      const candidateTeam = await resolveBiddingTeam(tx, {
+      // Round-trip 2: Resolve + lock team row FOR UPDATE with squad count
+      const team = await resolveAndLockBiddingTeam(tx, {
         leagueId,
-        biddingMode: auction.biddingMode,
+        biddingMode: row.biddingMode,
         user,
         leagueRole,
         requestedTeamId: input.teamId,
       });
 
-      // Lock team row before reading authoritative purse & squad count
-      await tx.$queryRaw`
-        SELECT id FROM teams WHERE id = ${candidateTeam.id}::uuid FOR UPDATE
-      `;
-
-      const team = await tx.team.findUniqueOrThrow({
-        where: { id: candidateTeam.id },
-      });
-
-      if (lot.highestBidTeamId === team.id) {
+      if (row.highestBidTeamId === team.id) {
         throw new AppError(
           "This team already holds the highest bid",
           400,
@@ -581,9 +667,7 @@ export async function placeBid(params: {
       }
 
       const minRequiredBid =
-        lot.currentBid === 0n
-          ? lot.basePrice
-          : lot.currentBid + auction.bidIncrement;
+        currentBid === 0n ? basePrice : currentBid + row.bidIncrement;
 
       const bidAmount =
         input.amount !== undefined ? BigInt(input.amount) : minRequiredBid;
@@ -604,67 +688,82 @@ export async function placeBid(params: {
         );
       }
 
-      if (auction.maxSquadSize !== null) {
-        const currentSquadSize = await tx.player.count({
-          where: { soldToTeamId: team.id },
-        });
-        if (currentSquadSize >= auction.maxSquadSize) {
-          throw new AppError(
-            "Team has reached the maximum squad size",
-            400,
-            "MAX_SQUAD_SIZE_REACHED"
-          );
-        }
+      if (row.maxSquadSize !== null && team.squadSize >= row.maxSquadSize) {
+        throw new AppError(
+          "Team has reached the maximum squad size",
+          400,
+          "MAX_SQUAD_SIZE_REACHED"
+        );
       }
 
-      const bid = await tx.bid.create({
-        data: {
-          auctionLotId: lot.id,
-          teamId: team.id,
-          amount: bidAmount,
-          placedBy: user.userId,
-        },
-        include: {
-          team: {
-            select: { id: true, name: true, shortName: true },
-          },
-          placedByUser: {
-            select: { id: true, name: true, role: true },
-          },
-        },
-      });
-
-      let nextDeadlineAt = lot.deadlineAt;
+      let nextDeadlineAt = row.deadlineAt;
       let timerExtended = false;
 
-      if (auction.extensionSeconds > 0 && lot.deadlineAt) {
-        const remainingMs = lot.deadlineAt.getTime() - Date.now();
-        const extensionMs = auction.extensionSeconds * 1000;
+      if (row.extensionSeconds > 0 && row.deadlineAt) {
+        const remainingMs = row.deadlineAt.getTime() - Date.now();
+        const extensionMs = row.extensionSeconds * 1000;
         if (remainingMs < extensionMs) {
           nextDeadlineAt = new Date(Date.now() + extensionMs);
           timerExtended = true;
         }
       }
 
-      await tx.auctionLot.update({
-        where: { id: lot.id },
-        data: {
-          currentBid: bidAmount,
-          highestBidTeamId: team.id,
-          ...(timerExtended ? { deadlineAt: nextDeadlineAt } : {}),
-        },
-      });
+      // Round-trip 3: Single CTE inserts bid + updates lot atomically
+      const nextDeadlineIso = nextDeadlineAt ? nextDeadlineAt.toISOString() : null;
+      const inserted = await tx.$queryRaw<InsertedBidRow[]>`
+        WITH inserted_bid AS (
+          INSERT INTO bids (id, auction_lot_id, team_id, amount, placed_by, created_at)
+          VALUES (
+            gen_random_uuid(),
+            ${row.lotId}::uuid,
+            ${team.id}::uuid,
+            ${bidAmount}::bigint,
+            ${user.userId}::uuid,
+            (NOW() AT TIME ZONE 'UTC')
+          )
+          RETURNING
+            id,
+            auction_lot_id AS "auctionLotId",
+            team_id AS "teamId",
+            amount,
+            placed_by AS "placedBy",
+            (created_at AT TIME ZONE 'UTC') AS "createdAt"
+        ),
+        updated_lot AS (
+          UPDATE auction_lots
+          SET current_bid = ${bidAmount}::bigint,
+              highest_bid_team_id = ${team.id}::uuid,
+              deadline_at = ${nextDeadlineIso}::timestamp,
+              updated_at = (NOW() AT TIME ZONE 'UTC')
+          WHERE id = ${row.lotId}::uuid
+        )
+        SELECT
+          ib.id,
+          ib."auctionLotId",
+          ib."teamId",
+          ib.amount,
+          ib."placedBy",
+          ib."createdAt",
+          u.name AS "placedByName",
+          u.role AS "placedByRole"
+        FROM inserted_bid ib
+        JOIN users u ON u.id = ib."placedBy"
+      `;
+
+      const bidRow = inserted[0];
 
       return {
-        bid,
-        lotId: lot.id,
+        bidRow,
+        team,
+        lotId: row.lotId,
+        bidAmount,
         deadlineAt: nextDeadlineAt,
         timerExtended,
       };
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-      timeout: 10000,
+      timeout: 15000,
     }
   );
 
@@ -672,12 +771,35 @@ export async function placeBid(params: {
     scheduleLotTimer(auctionId, bidResult.lotId, bidResult.deadlineAt);
   }
 
-  const state = await getLiveAuctionState(leagueId, auctionId);
+  const teamSummary = {
+    id: bidResult.team.id,
+    name: bidResult.team.name,
+    shortName: bidResult.team.shortName,
+  };
 
   return serializeJson({
-    bid: bidResult.bid,
+    auctionId,
+    lotId: bidResult.lotId,
+    currentBid: Number(bidResult.bidAmount),
+    highestBidTeamId: bidResult.team.id,
+    highestBidTeam: teamSummary,
+    deadlineAt: bidResult.deadlineAt ? bidResult.deadlineAt.toISOString() : null,
     timerExtended: bidResult.timerExtended,
-    ...state,
+    serverTime: new Date().toISOString(),
+    bid: {
+      id: bidResult.bidRow.id,
+      auctionLotId: bidResult.bidRow.auctionLotId,
+      teamId: bidResult.bidRow.teamId,
+      amount: Number(bidResult.bidRow.amount),
+      placedBy: bidResult.bidRow.placedBy,
+      createdAt: bidResult.bidRow.createdAt.toISOString(),
+      team: teamSummary,
+      placedByUser: {
+        id: bidResult.bidRow.placedBy,
+        name: bidResult.bidRow.placedByName,
+        role: bidResult.bidRow.placedByRole,
+      },
+    },
   });
 }
 

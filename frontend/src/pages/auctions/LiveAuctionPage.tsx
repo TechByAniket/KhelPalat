@@ -69,7 +69,7 @@ export function LiveAuctionPage() {
 
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
   const [customBid, setCustomBid] = useState<string>("");
-  const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
+  const [biddingTeamId, setBiddingTeamId] = useState<string | null>(null);
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
 
   const auction = liveState?.auction;
@@ -461,43 +461,85 @@ export function LiveAuctionPage() {
                     </div>
                   </Card>
 
-                  {/* Option B: Auctioneer-Controlled Bidding Console */}
+                  {/* Option B: Auctioneer-Controlled Bidding Console (1-Tap) */}
                   {auction.biddingMode === "AUCTIONEER" && canControlAuction && (
                     <Card>
                       <CardHeader>
                         <div>
-                          <CardTitle>Auctioneer Control Console</CardTitle>
+                          <CardTitle>1-Tap Team Bidding</CardTitle>
                           <CardDescription>
-                            Select the signalling team, verify their purse, and submit
-                            the bid on their behalf.
+                            Click any team name to immediately record a bid of{" "}
+                            <span className="font-semibold text-kp-text tabular-nums">
+                              {formatCurrency(nextMinimumBid)}
+                            </span>
+                            .
                           </CardDescription>
                         </div>
-                        <Badge variant="active">Auctioneer Mode</Badge>
+                        <Badge variant="active">1-Tap Mode</Badge>
                       </CardHeader>
 
                       <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                         {teams.map((team) => {
-                          const isSelected = selectedTeamId === team.id;
                           const isLeading = currentLot.highestBidTeamId === team.id;
+                          const isBiddingThisTeam = biddingTeamId === team.id;
+                          const squadFull = Boolean(
+                            auction.maxSquadSize &&
+                              (team.squadSize ?? 0) >= auction.maxSquadSize
+                          );
                           const cannotAfford = team.remainingPurse < nextMinimumBid;
+                          const canTapTeam =
+                            auction.status === "LIVE" &&
+                            currentLot.status === "ACTIVE" &&
+                            !isLeading &&
+                            !cannotAfford &&
+                            !squadFull &&
+                            !isMutating;
+
                           return (
                             <button
                               key={team.id}
                               type="button"
-                              onClick={() => setSelectedTeamId(team.id)}
+                              disabled={!canTapTeam}
+                              onClick={async () => {
+                                setSelectedTeamId(team.id);
+                                setBiddingTeamId(team.id);
+                                try {
+                                  await placeBid({
+                                    teamId: team.id,
+                                    lotId: currentLot.id,
+                                    expectedCurrentBid: currentLot.currentBid,
+                                    amount: nextMinimumBid,
+                                  });
+                                } finally {
+                                  setBiddingTeamId(null);
+                                }
+                              }}
                               className={cn(
                                 "flex flex-col rounded-xl border p-3 text-left transition-all duration-150",
-                                isSelected
-                                  ? "border-kp-emerald bg-kp-emerald-bg/60"
-                                  : "border-kp-border-strong bg-kp-surface-muted hover:border-kp-border-hover",
-                                isLeading && "opacity-75"
+                                isLeading
+                                  ? "border-kp-emerald/45 bg-kp-emerald-bg/45 cursor-default"
+                                  : canTapTeam
+                                  ? "border-kp-border-strong bg-kp-surface-muted hover:border-kp-emerald/60 hover:bg-kp-surface-hover active:scale-[0.985] cursor-pointer"
+                                  : "border-kp-border bg-kp-surface-muted/60 opacity-55 cursor-not-allowed"
                               )}
                             >
                               <div className="flex w-full items-center justify-between gap-2">
                                 <span className="truncate text-[13px] font-semibold text-kp-text">
                                   {team.name}
                                 </span>
-                                {isLeading && <Badge variant="live">Leading</Badge>}
+                                {isBiddingThisTeam ? (
+                                  <Badge variant="active">Bidding...</Badge>
+                                ) : isLeading ? (
+                                  <Badge variant="live">Leading</Badge>
+                                ) : squadFull ? (
+                                  <Badge variant="neutral">Full</Badge>
+                                ) : cannotAfford ? (
+                                  <Badge variant="unsold">Low Purse</Badge>
+                                ) : (
+                                  <span className="shrink-0 rounded-md bg-kp-primary/15 px-2 py-0.5 text-[11px] font-semibold text-kp-text tabular-nums">
+                                    Bid {formatCompactCurrency(nextMinimumBid)}
+                                  </span>
+                                )}
                               </div>
                               <div
                                 className={cn(
@@ -513,26 +555,47 @@ export function LiveAuctionPage() {
                         })}
                       </div>
 
-                      <div className="mt-4 flex flex-col gap-3 rounded-xl border border-kp-border bg-kp-surface-muted p-4 sm:flex-row sm:items-end sm:justify-between">
-                        <div className="flex flex-wrap items-end gap-2.5">
+                      <div className="mt-4 flex flex-col gap-2.5 rounded-xl border border-kp-border bg-kp-surface-muted px-3.5 py-3 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="flex flex-wrap items-end gap-2">
+                          <div>
+                            <label
+                              htmlFor="auctioneer-jump-team"
+                              className="mb-1 block text-[11px] font-medium text-kp-text-muted"
+                            >
+                              Custom Jump Bid Team
+                            </label>
+                            <select
+                              id="auctioneer-jump-team"
+                              value={selectedTeamId}
+                              onChange={(e) => setSelectedTeamId(e.target.value)}
+                              className="h-9 rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-medium text-kp-text"
+                            >
+                              <option value="">Select team</option>
+                              {teams.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                           <div>
                             <label
                               htmlFor="auctioneer-bid-input"
-                              className="mb-1 block text-xs font-medium text-kp-text-secondary"
+                              className="mb-1 block text-[11px] font-medium text-kp-text-muted"
                             >
-                              Bid Amount (₹)
+                              Amount (₹)
                             </label>
                             <input
                               id="auctioneer-bid-input"
                               type="number"
                               value={customBid}
                               onChange={(e) => setCustomBid(e.target.value)}
-                              className="h-10 w-40 rounded-lg border border-kp-border-strong bg-kp-surface px-3 text-sm font-semibold text-kp-text tabular-nums"
+                              className="h-9 w-32 rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-semibold text-kp-text tabular-nums"
                             />
                           </div>
                           <Button
                             type="button"
-                            size="md"
+                            size="sm"
                             variant="outline"
                             onClick={() =>
                               setCustomBid(
@@ -544,26 +607,25 @@ export function LiveAuctionPage() {
                           </Button>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            size="lg"
-                            disabled={!canAuctioneerBid}
-                            loading={isMutating}
-                            onClick={() =>
-                              void placeBid({
-                                teamId: selectedTeamId,
-                                lotId: currentLot.id,
-                                expectedCurrentBid: currentLot.currentBid,
-                                amount: auctioneerProposedAmount,
-                              })
-                            }
-                          >
-                            <Gavel className="h-4 w-4" />
-                            {selectedAuctioneerTeam
-                              ? `Place Bid for ${selectedAuctioneerTeam.shortName || selectedAuctioneerTeam.name}`
-                              : "Select Team to Bid"}
-                          </Button>
-                        </div>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={!canAuctioneerBid}
+                          loading={isMutating && biddingTeamId === null}
+                          onClick={() =>
+                            void placeBid({
+                              teamId: selectedTeamId,
+                              lotId: currentLot.id,
+                              expectedCurrentBid: currentLot.currentBid,
+                              amount: auctioneerProposedAmount,
+                            })
+                          }
+                        >
+                          <Gavel className="h-3.5 w-3.5" />
+                          {selectedAuctioneerTeam
+                            ? `Jump Bid for ${selectedAuctioneerTeam.shortName || selectedAuctioneerTeam.name}`
+                            : "Place Jump Bid"}
+                        </Button>
                       </div>
                     </Card>
                   )}
@@ -647,10 +709,18 @@ export function LiveAuctionPage() {
                         variant="success"
                         size="md"
                         disabled={!currentLot.highestBidTeamId || isMutating}
-                        onClick={() => setConfirmSoldOpen(true)}
+                        loading={isMutating && biddingTeamId === null}
+                        onClick={() =>
+                          void runLifecycleAction("sold", {
+                            lotId: currentLot.id,
+                            autoAdvance: true,
+                          })
+                        }
                       >
                         <CheckCircle2 className="h-4 w-4" />
-                        Confirm SOLD
+                        {currentLot.highestBidTeam
+                          ? `SOLD to ${currentLot.highestBidTeam.shortName || currentLot.highestBidTeam.name} (${formatCompactCurrency(currentLot.currentBid)})`
+                          : "SOLD"}
                       </Button>
                     </div>
                   )}
@@ -816,60 +886,6 @@ export function LiveAuctionPage() {
               </div>
             </div>
           )}
-
-          {/* Confirm SOLD Dialog (Section 8.7) */}
-          <Dialog
-            open={confirmSoldOpen}
-            onClose={() => setConfirmSoldOpen(false)}
-            title="Confirm player sale?"
-            description="Review the final sale details before deducting purse."
-          >
-            {currentLot && (
-              <div className="space-y-4">
-                <div className="space-y-2 rounded-xl border border-kp-border bg-kp-surface-muted p-4 text-[13px]">
-                  <div className="flex justify-between">
-                    <span className="text-kp-text-secondary">Player</span>
-                    <span className="font-semibold text-kp-text">
-                      {currentLot.player.name}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-kp-text-secondary">Winning Team</span>
-                    <span className="font-semibold text-kp-emerald">
-                      {currentLot.highestBidTeam?.name ?? "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-kp-text-secondary">Final Price</span>
-                    <span className="text-base font-bold text-kp-emerald tabular-nums">
-                      {formatCurrency(currentLot.currentBid)}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex justify-end gap-2.5">
-                  <Button
-                    variant="outline"
-                    onClick={() => setConfirmSoldOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    variant="success"
-                    loading={isMutating}
-                    onClick={async () => {
-                      await runLifecycleAction("sold", {
-                        lotId: currentLot.id,
-                        autoAdvance: true,
-                      });
-                      setConfirmSoldOpen(false);
-                    }}
-                  >
-                    Confirm SOLD
-                  </Button>
-                </div>
-              </div>
-            )}
-          </Dialog>
 
           {/* Confirm End Auction Dialog */}
           <Dialog

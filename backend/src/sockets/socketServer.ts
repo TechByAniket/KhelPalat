@@ -139,6 +139,7 @@ export function initSocketServer(httpServer: http.Server): Server {
 
   io.on("connection", (socket) => {
     const user = socket.data.user as SocketUser;
+    const joinedAuctions = new Map<string, { leagueId: string; leagueRole: LeagueRole }>();
 
     socket.on(
       "auction:join",
@@ -163,6 +164,7 @@ export function initSocketServer(httpServer: http.Server): Server {
             return;
           }
 
+          joinedAuctions.set(payload.auctionId, authz);
           const room = getAuctionRoom(payload.auctionId);
           await socket.join(room);
 
@@ -178,6 +180,7 @@ export function initSocketServer(httpServer: http.Server): Server {
 
     socket.on("auction:leave", async (payload: { auctionId?: string }) => {
       if (payload?.auctionId) {
+        joinedAuctions.delete(payload.auctionId);
         await socket.leave(getAuctionRoom(payload.auctionId));
       }
     });
@@ -197,9 +200,14 @@ export function initSocketServer(httpServer: http.Server): Server {
             throw new AppError("auctionId is required", 400, "BAD_REQUEST");
           }
 
-          const authz = await resolveAuctionAuthorization(user, payload.auctionId);
+          let authz = joinedAuctions.get(payload.auctionId);
           if (!authz) {
-            throw new AppError("Forbidden or auction not found", 403, "FORBIDDEN");
+            const resolved = await resolveAuctionAuthorization(user, payload.auctionId);
+            if (!resolved) {
+              throw new AppError("Forbidden or auction not found", 403, "FORBIDDEN");
+            }
+            authz = resolved;
+            joinedAuctions.set(payload.auctionId, authz);
           }
 
           const parsedInput = placeBidSchema.parse({

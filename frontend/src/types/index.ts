@@ -143,6 +143,27 @@ export interface LiveAuctionState {
   teams: Team[];
 }
 
+export interface BidPlacedResult {
+  auctionId: string;
+  lotId: string;
+  currentBid: number;
+  highestBidTeamId: string;
+  highestBidTeam: { id: string; name: string; shortName: string | null };
+  deadlineAt: string | null;
+  timerExtended: boolean;
+  serverTime: string;
+  bid: {
+    id: string;
+    auctionLotId: string;
+    teamId: string;
+    amount: number;
+    placedBy: string;
+    createdAt: string;
+    team: { id: string; name: string; shortName: string | null };
+    placedByUser: { id: string; name: string; role: UserRole };
+  };
+}
+
 export interface ApiSuccessResponse<T> {
   success: true;
   data: T;
