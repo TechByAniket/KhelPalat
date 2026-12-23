@@ -9,8 +9,8 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import {
-  SoldTransitionOverlay,
-  type SoldCelebrationData,
+  OutcomeTransitionOverlay,
+  type OutcomeCelebrationData,
   type SoldTransitionPhase,
 } from "@/components/auctions/SoldTransitionOverlay";
 import { Badge } from "@/components/ui/Badge";
@@ -22,9 +22,9 @@ import { useLiveAuction } from "@/hooks/useLiveAuction";
 import { cn, formatCurrency, getInitials } from "@/lib/utils";
 import type { LiveAuctionState } from "@/types";
 
-interface SoldSequenceState {
+interface OutcomeSequenceState {
   phase: SoldTransitionPhase;
-  data: SoldCelebrationData;
+  data: OutcomeCelebrationData;
 }
 
 export function PublicDisplayPage() {
@@ -45,9 +45,8 @@ export function PublicDisplayPage() {
   const [displayedState, setDisplayedState] = useState<LiveAuctionState | null>(
     null
   );
-  const [soldSequence, setSoldSequence] = useState<SoldSequenceState | null>(
-    null
-  );
+  const [outcomeSequence, setOutcomeSequence] =
+    useState<OutcomeSequenceState | null>(null);
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== "undefined"
       ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -75,28 +74,27 @@ export function PublicDisplayPage() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // Cleanup all animation timers on unmount
   useEffect(() => () => clearSequenceTimers(), []);
 
-  // Keep displayed state in sync when no SOLD transition is actively holding the previous lot
+  // Sync displayedState when no celebration/wipe is holding the finalized lot on screen
   useEffect(() => {
-    if (liveState && !soldSequence) {
+    if (liveState && !outcomeSequence) {
       setDisplayedState(liveState);
     }
-  }, [liveState, soldSequence]);
+  }, [liveState, outcomeSequence]);
 
-  // Preload next player portrait during SOLD celebration so reveal is seamless
+  // Preload next player portrait during celebration so reveal is seamless
   useEffect(() => {
     const nextPhotoUrl = liveState?.auction.currentLot?.player.imageUrl;
-    if (soldSequence && nextPhotoUrl) {
+    if (outcomeSequence && nextPhotoUrl) {
       const img = new Image();
       img.src = nextPhotoUrl;
     }
-  }, [soldSequence, liveState?.auction.currentLot?.player.imageUrl]);
+  }, [outcomeSequence, liveState?.auction.currentLot?.player.imageUrl]);
 
-  // Trigger synchronized SOLD celebration + cricket-ball wipe strictly on backend SOLD event
+  // Trigger synchronized SOLD or UNSOLD celebration + cricket-ball wipe strictly on backend event
   useEffect(() => {
-    if (!outcomeBanner || outcomeBanner.outcome !== "SOLD" || !outcomeBanner.lotId) {
+    if (!outcomeBanner || !outcomeBanner.lotId) {
       return;
     }
     const lotId = outcomeBanner.lotId;
@@ -106,49 +104,55 @@ export function PublicDisplayPage() {
     celebratedLotIdsRef.current.add(lotId);
     clearSequenceTimers();
 
-    const celebrationData: SoldCelebrationData = {
+    const celebrationData: OutcomeCelebrationData = {
       lotId,
+      outcome: outcomeBanner.outcome,
       playerName: outcomeBanner.playerName,
       playerRole: outcomeBanner.playerRole,
       playerImageUrl: outcomeBanner.playerImageUrl,
-      teamName: outcomeBanner.teamName ?? "Winning Team",
+      teamName: outcomeBanner.teamName,
       teamShortName: outcomeBanner.teamShortName,
       teamLogoUrl: outcomeBanner.teamLogoUrl,
       finalPrice: outcomeBanner.finalPrice ?? 0,
     };
 
     if (reducedMotion) {
-      setSoldSequence({ phase: "CELEBRATING", data: celebrationData });
+      setOutcomeSequence({ phase: "CELEBRATING", data: celebrationData });
       timersRef.current.push(
         window.setTimeout(() => {
-          setSoldSequence({ phase: "WIPING_COVER", data: celebrationData });
-        }, 1200),
+          setOutcomeSequence({ phase: "WIPING_COVER", data: celebrationData });
+        }, 2000),
         window.setTimeout(() => {
           setDisplayedState(latestLiveStateRef.current);
-          setSoldSequence({ phase: "WIPING_REVEAL", data: celebrationData });
-        }, 1450),
+          setOutcomeSequence({ phase: "WIPING_REVEAL", data: celebrationData });
+        }, 2280),
         window.setTimeout(() => {
-          setSoldSequence(null);
+          setOutcomeSequence(null);
           setDisplayedState(latestLiveStateRef.current);
-        }, 1750)
+        }, 2600)
       );
       return;
     }
 
-    setSoldSequence({ phase: "CELEBRATING", data: celebrationData });
+    // Celebrate comfortably (3.4s for SOLD with confetti, 2.9s for UNSOLD) before wiping
+    const celebrationMs = outcomeBanner.outcome === "SOLD" ? 3400 : 2900;
+    const coverDoneMs = celebrationMs + 730;
+    const revealDoneMs = coverDoneMs + 570;
+
+    setOutcomeSequence({ phase: "CELEBRATING", data: celebrationData });
 
     timersRef.current.push(
       window.setTimeout(() => {
-        setSoldSequence({ phase: "WIPING_COVER", data: celebrationData });
-      }, 2250),
+        setOutcomeSequence({ phase: "WIPING_COVER", data: celebrationData });
+      }, celebrationMs),
       window.setTimeout(() => {
         setDisplayedState(latestLiveStateRef.current);
-        setSoldSequence({ phase: "WIPING_REVEAL", data: celebrationData });
-      }, 2980),
+        setOutcomeSequence({ phase: "WIPING_REVEAL", data: celebrationData });
+      }, coverDoneMs),
       window.setTimeout(() => {
-        setSoldSequence(null);
+        setOutcomeSequence(null);
         setDisplayedState(latestLiveStateRef.current);
-      }, 3550)
+      }, revealDoneMs)
     );
   }, [outcomeBanner, reducedMotion]);
 
@@ -195,17 +199,68 @@ export function PublicDisplayPage() {
       : "border-kp-border-strong bg-kp-surface-elevated text-kp-text";
 
   const hasBid = Boolean(currentLot && currentLot.currentBid > 0);
-  const displayedPrice = currentLot
+  const targetPrice = currentLot
     ? hasBid
       ? currentLot.currentBid
       : currentLot.basePrice
     : 0;
 
+  // Smooth rolling count-up animation for bid updates on the same lot
+  const [animatedPrice, setAnimatedPrice] = useState<number>(targetPrice);
+  const [priceHighlight, setPriceHighlight] = useState(false);
+  const displayedLotIdRef = useRef<string | null>(currentLot?.id ?? null);
+  const animatedPriceRef = useRef<number>(targetPrice);
+  animatedPriceRef.current = animatedPrice;
+
+  useEffect(() => {
+    const currentLotId = currentLot?.id ?? null;
+
+    // Lot changed or reduced motion -> snap cleanly to exact opening/confirmed amount
+    if (displayedLotIdRef.current !== currentLotId || reducedMotion) {
+      displayedLotIdRef.current = currentLotId;
+      setAnimatedPrice(targetPrice);
+      setPriceHighlight(false);
+      return;
+    }
+
+    const startValue = animatedPriceRef.current;
+    if (startValue === targetPrice) {
+      return;
+    }
+
+    setPriceHighlight(true);
+    const highlightTimer = window.setTimeout(() => setPriceHighlight(false), 420);
+
+    const duration = 340;
+    const startTime = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const nextVal = Math.round(startValue + (targetPrice - startValue) * eased);
+      setAnimatedPrice(nextVal);
+      if (t < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        setAnimatedPrice(targetPrice);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(highlightTimer);
+    };
+  }, [currentLot?.id, targetPrice, bidPulseKey, reducedMotion]);
+
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-kp-bg text-kp-text">
       <style>{`
-        @keyframes kpBidPulse {
-          0% { opacity: 0.72; transform: translateY(4px) scale(0.985); }
+        @keyframes kpTeamUpdate {
+          0% { opacity: 0.55; transform: translateY(6px) scale(0.97); }
           100% { opacity: 1; transform: translateY(0) scale(1); }
         }
       `}</style>
@@ -262,30 +317,36 @@ export function PublicDisplayPage() {
         </Link>
       </div>
 
-      {/* UNSOLD Banner (SOLD uses full cinematic celebration overlay) */}
-      {outcomeBanner && outcomeBanner.outcome === "UNSOLD" && !soldSequence && (
-        <div className="fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border border-kp-red/45 bg-kp-red-bg px-6 py-3.5 text-base font-bold tracking-tight text-kp-red shadow-2xl backdrop-blur-md md:text-xl">
-          <XCircle className="h-6 w-6 shrink-0" />
-          <span className="truncate">{outcomeBanner.playerName} — UNSOLD</span>
-        </div>
-      )}
-
-      {/* Fallback mini SOLD pill only if an outcome arrived without lotId */}
-      {outcomeBanner && outcomeBanner.outcome === "SOLD" && !outcomeBanner.lotId && (
-        <div className="fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border border-kp-emerald/45 bg-kp-emerald-bg px-6 py-3.5 text-base font-bold tracking-tight text-kp-emerald shadow-2xl backdrop-blur-md md:text-xl">
-          <CheckCircle2 className="h-6 w-6 shrink-0" />
+      {/* Fallback mini pills only if an outcome somehow lacks lotId */}
+      {outcomeBanner && !outcomeBanner.lotId && (
+        <div
+          className={cn(
+            "fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border px-6 py-3.5 text-base font-bold tracking-tight shadow-2xl backdrop-blur-md md:text-xl",
+            outcomeBanner.outcome === "SOLD"
+              ? "border-kp-emerald/45 bg-kp-emerald-bg text-kp-emerald"
+              : "border-kp-red/45 bg-kp-red-bg text-kp-red"
+          )}
+        >
+          {outcomeBanner.outcome === "SOLD" ? (
+            <CheckCircle2 className="h-6 w-6 shrink-0" />
+          ) : (
+            <XCircle className="h-6 w-6 shrink-0" />
+          )}
           <span className="truncate">
-            {outcomeBanner.playerName} SOLD to {outcomeBanner.teamName} —{" "}
-            {formatCurrency(outcomeBanner.finalPrice)}
+            {outcomeBanner.outcome === "SOLD"
+              ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} — ${formatCurrency(
+                  outcomeBanner.finalPrice
+                )}`
+              : `${outcomeBanner.playerName} — UNSOLD`}
           </span>
         </div>
       )}
 
-      {/* Cinematic SOLD Celebration + Cricket Ball Wipe */}
-      {soldSequence && (
-        <SoldTransitionOverlay
-          phase={soldSequence.phase}
-          data={soldSequence.data}
+      {/* Cinematic SOLD / UNSOLD Celebration + Cricket Ball Wipe */}
+      {outcomeSequence && (
+        <OutcomeTransitionOverlay
+          phase={outcomeSequence.phase}
+          data={outcomeSequence.data}
           reducedMotion={reducedMotion}
         />
       )}
@@ -389,31 +450,38 @@ export function PublicDisplayPage() {
                 </h1>
               </div>
 
-              {/* RIGHT SIDE – Current Price & Dominant Highest-Bidding Team Logo */}
+              {/* RIGHT SIDE – Smooth Rolling Current Price & Dominant Highest-Bidding Team Logo */}
               <div className="flex flex-col items-center text-center md:items-start md:text-left">
                 <span className="text-xs font-semibold uppercase tracking-[0.16em] text-kp-text-muted sm:text-sm">
                   CURRENT PRICE
                 </span>
 
                 <div
-                  key={`price-${bidPulseKey}`}
-                  style={{ animation: "kpBidPulse 220ms cubic-bezier(0.22, 1, 0.36, 1)" }}
                   className={cn(
-                    "mt-3 text-5xl font-extrabold leading-none tracking-tight tabular-nums sm:text-6xl lg:text-[4.75rem] xl:text-[5.5rem]",
+                    "mt-3 origin-center text-5xl font-extrabold leading-none tracking-tight tabular-nums transition-all duration-300 ease-out md:origin-left sm:text-6xl lg:text-[4.75rem] xl:text-[5.5rem]",
                     hasBid
-                      ? "text-kp-emerald drop-shadow-[0_0_32px_rgba(16,185,129,0.22)]"
-                      : "text-kp-text"
+                      ? priceHighlight
+                        ? "scale-[1.045] text-kp-emerald drop-shadow-[0_0_40px_rgba(16,185,129,0.42)]"
+                        : "scale-100 text-kp-emerald drop-shadow-[0_0_26px_rgba(16,185,129,0.20)]"
+                      : "scale-100 text-kp-text"
                   )}
                 >
-                  {formatCurrency(displayedPrice)}
+                  {formatCurrency(animatedPrice)}
                 </div>
 
                 {/* Highest-Bidding Team: Large Dominant Logo + Smaller Team Name */}
                 <div className="mt-6 w-full border-t border-kp-border pt-5">
                   {leadingTeam ? (
                     <div
-                      key={`team-${leadingTeam.id}-${bidPulseKey}`}
-                      style={{ animation: "kpBidPulse 220ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+                      key={`team-${leadingTeam.id}`}
+                      style={
+                        reducedMotion
+                          ? undefined
+                          : {
+                              animation:
+                                "kpTeamUpdate 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+                            }
+                      }
                       className="flex flex-col items-center gap-4 md:flex-row md:items-center md:gap-5"
                     >
                       {leadingTeamLogo ? (

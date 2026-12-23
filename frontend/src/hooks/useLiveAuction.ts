@@ -323,6 +323,8 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         outcome: "UNSOLD",
         playerName: lot?.player.name ?? "Player",
         playerRole: lot?.player.role,
+        playerImageUrl: matchedCurrentLot?.player.imageUrl ?? null,
+        finalPrice: matchedCurrentLot?.basePrice ?? lot?.basePrice ?? null,
       });
     });
 
