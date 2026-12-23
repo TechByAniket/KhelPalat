@@ -147,9 +147,16 @@ describe("KhelPalat Core API Integration Tests (Step 22)", () => {
     const leagueRes = await request(app)
       .post("/api/leagues")
       .set("Authorization", `Bearer ${admin.token}`)
-      .send({ name: "City Turf Cup", season: "S1" })
+      .send({
+        name: "City Turf Cup",
+        season: "S1",
+        logoUrl: "https://example.com/league-logo.png",
+      })
       .expect(201);
     const leagueId = leagueRes.body.data.league.id as string;
+    expect(leagueRes.body.data.league.logoUrl).toBe(
+      "https://example.com/league-logo.png"
+    );
 
     const teamRes = await request(app)
       .post(`/api/leagues/${leagueId}/teams`)
@@ -162,6 +169,19 @@ describe("KhelPalat Core API Integration Tests (Step 22)", () => {
       })
       .expect(201);
     const teamId = teamRes.body.data.team.id as string;
+
+    const updatedTeamRes = await request(app)
+      .patch(`/api/leagues/${leagueId}/teams/${teamId}`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Mumbai Strikers",
+        shortName: "MS",
+        logoUrl: "https://example.com/team-logo.webp",
+      })
+      .expect(200);
+    expect(updatedTeamRes.body.data.team.logoUrl).toBe(
+      "https://example.com/team-logo.webp"
+    );
 
     const myTeamsRes = await request(app)
       .get("/api/teams/my-teams")
