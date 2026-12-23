@@ -59,7 +59,20 @@ export const updatePlayerSchema = z
     message: "At least one field must be provided for update",
   });
 
+export const uploadPlayerPhotoSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  contentType: z.enum([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+  ]),
+  dataUrl: z.string().min(20, "Image payload is required"),
+});
+
 export type CreatePlayerInput = z.infer<typeof createPlayerSchema>;
 export type BulkCreatePlayersInput = z.infer<typeof bulkCreatePlayersSchema>;
 export type ListPlayersQuery = z.infer<typeof listPlayersQuerySchema>;
 export type UpdatePlayerInput = z.infer<typeof updatePlayerSchema>;
+export type UploadPlayerPhotoInput = z.infer<typeof uploadPlayerPhotoSchema>;

@@ -2,14 +2,17 @@ import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Camera,
   Download,
   Eye,
+  Loader2,
   Pencil,
   Plus,
   Search,
   Trash2,
   Upload,
   Users,
+  X,
 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
@@ -99,6 +102,71 @@ function formatStat(
   return "000";
 }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Failed to read image file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareImagePayload(file: File): Promise<{
+  fileName: string;
+  contentType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+  dataUrl: string;
+}> {
+  if (file.type === "image/gif" || file.size <= 250 * 1024) {
+    const contentType =
+      file.type === "image/png" ||
+      file.type === "image/webp" ||
+      file.type === "image/gif"
+        ? file.type
+        : "image/jpeg";
+    return {
+      fileName: file.name,
+      contentType,
+      dataUrl: await readFileAsDataUrl(file),
+    };
+  }
+
+  const rawUrl = await readFileAsDataUrl(file);
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 900;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const width = Math.max(1, Math.round(img.width * scale));
+      const height = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve({
+          fileName: file.name,
+          contentType: file.type === "image/png" ? "image/png" : "image/jpeg",
+          dataUrl: rawUrl,
+        });
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
+      const dataUrl = canvas.toDataURL(
+        outputType,
+        outputType === "image/jpeg" ? 0.85 : undefined
+      );
+      resolve({
+        fileName: file.name,
+        contentType: outputType,
+        dataUrl,
+      });
+    };
+    img.onerror = () => reject(new Error("Invalid image file"));
+    img.src = rawUrl;
+  });
+}
+
 function statusBadgeVariant(status: PlayerStatus) {
   switch (status) {
     case "SOLD":
@@ -128,6 +196,7 @@ export function PlayersPage() {
   const [bulkRows, setBulkRows] = useState<BulkPlayerRow[]>([]);
   const [formLeagueId, setFormLeagueId] = useState<string>("");
   const [bulkLeagueId, setBulkLeagueId] = useState<string>("");
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -359,6 +428,36 @@ export function PlayersPage() {
       toast.error(err instanceof ApiError ? err.message : "Bulk import failed");
     },
   });
+
+  const handlePhotoUpload = async (file: File) => {
+    const targetLeagueId = editingPlayer
+      ? editingPlayer.leagueId || activeLeagueId
+      : formLeagueId || activeLeagueId;
+    if (!targetLeagueId) {
+      toast.error("Please select a league before uploading a photo");
+      return;
+    }
+    setIsUploadingPhoto(true);
+    try {
+      const prepared = await prepareImagePayload(file);
+      const res = await api.post<{ url: string; path: string }>(
+        `/leagues/${targetLeagueId}/players/photo`,
+        prepared
+      );
+      form.setValue("imageUrl", res.url, { shouldValidate: true, shouldDirty: true });
+      toast.success("Player photo uploaded");
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+          ? err.message
+          : "Photo upload failed"
+      );
+    } finally {
+      setIsUploadingPhoto(false);
+    }
+  };
 
   const handleBulkFile = async (file: File) => {
     try {
@@ -772,12 +871,74 @@ export function PlayersPage() {
             />
           </div>
 
-          <Input
-            label="Image URL (optional)"
-            placeholder="https://..."
-            error={form.formState.errors.imageUrl?.message}
-            {...form.register("imageUrl")}
-          />
+          <div className="rounded-xl border border-kp-border bg-kp-surface-muted p-3.5">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-kp-text-secondary">
+                Player Photo (uploads to Supabase Storage)
+              </span>
+              {form.watch("imageUrl") && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    form.setValue("imageUrl", "", {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-kp-red hover:underline"
+                >
+                  <X className="h-3 w-3" />
+                  Remove
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              {form.watch("imageUrl") ? (
+                <img
+                  src={form.watch("imageUrl")}
+                  alt={form.watch("name") || "Player preview"}
+                  className="h-16 w-16 shrink-0 rounded-xl border border-kp-border-strong object-cover"
+                />
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-kp-border-strong bg-kp-surface text-xs font-bold text-kp-text-muted">
+                  {form.watch("name") ? getInitials(form.watch("name")) : <Camera className="h-5 w-5" />}
+                </div>
+              )}
+
+              <div className="flex-1 space-y-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-kp-border-strong bg-kp-surface px-3 py-2 text-xs font-semibold text-kp-text transition-colors hover:bg-kp-surface-hover">
+                  {isUploadingPhoto ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Uploading photo...
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="h-3.5 w-3.5" />
+                      {form.watch("imageUrl") ? "Change Photo" : "Choose Photo"}
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    disabled={isUploadingPhoto}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void handlePhotoUpload(file);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+                <Input
+                  placeholder="Or paste photo URL (https://...)"
+                  error={form.formState.errors.imageUrl?.message}
+                  {...form.register("imageUrl")}
+                />
+              </div>
+            </div>
+          </div>
 
           <div className="rounded-xl border border-kp-border bg-kp-surface-muted p-3.5">
             <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.06em] text-kp-text-muted">
@@ -801,7 +962,11 @@ export function PlayersPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" loading={saveMutation.isPending}>
+            <Button
+              type="submit"
+              disabled={isUploadingPhoto}
+              loading={saveMutation.isPending}
+            >
               {editingPlayer ? "Save changes" : "Register player"}
             </Button>
           </div>

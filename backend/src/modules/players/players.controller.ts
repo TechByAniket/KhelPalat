@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import { uploadPlayerPhotoToSupabase } from "../../utils/supabaseStorage";
 import {
   bulkCreatePlayers,
   createPlayer,
@@ -12,6 +13,7 @@ import {
   CreatePlayerInput,
   ListPlayersQuery,
   UpdatePlayerInput,
+  UploadPlayerPhotoInput,
 } from "./players.validation";
 
 export async function createPlayerHandler(
@@ -118,6 +120,29 @@ export async function deletePlayerHandler(
     res.status(200).json({
       success: true,
       message: "Player deleted successfully",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function uploadPlayerPhotoHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const body = req.body as UploadPlayerPhotoInput;
+    const result = await uploadPlayerPhotoToSupabase({
+      leagueId,
+      fileName: body.fileName,
+      contentType: body.contentType,
+      dataUrl: body.dataUrl,
+    });
+    res.status(201).json({
+      success: true,
+      data: result,
     });
   } catch (err) {
     next(err);

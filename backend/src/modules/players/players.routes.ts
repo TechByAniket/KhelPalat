@@ -15,6 +15,7 @@ import {
   getPlayerByIdHandler,
   listPlayersHandler,
   updatePlayerHandler,
+  uploadPlayerPhotoHandler,
 } from "./players.controller";
 import {
   bulkCreatePlayersSchema,
@@ -22,6 +23,7 @@ import {
   leaguePlayerParamsSchema,
   listPlayersQuerySchema,
   updatePlayerSchema,
+  uploadPlayerPhotoSchema,
 } from "./players.validation";
 
 const playersRouter = Router({ mergeParams: true });
@@ -59,6 +61,14 @@ playersRouter.post(
   requireLeagueRole([LeagueRole.ADMIN]),
   validateBody(createPlayerSchema),
   createPlayerHandler
+);
+
+playersRouter.post(
+  "/photo",
+  validateParams(leagueIdParamSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  validateBody(uploadPlayerPhotoSchema),
+  uploadPlayerPhotoHandler
 );
 
 playersRouter.post(

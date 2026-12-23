@@ -8,6 +8,10 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
   JWT_EXPIRES_IN: z.string().min(1).default("7d"),
   FRONTEND_ORIGIN: z.string().min(1).default("http://localhost:5173"),
+  SUPABASE_URL: z.string().url().optional().or(z.literal("")),
+  SUPABASE_BUCKET_NAME: z.string().min(1).default("spl-players-photos"),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional().or(z.literal("")),
+  SUPABASE_ANON_KEY: z.string().optional().or(z.literal("")),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -18,6 +22,47 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+function extractSupabaseProjectRef(): string | null {
+  const jwt = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY;
+  if (jwt) {
+    const parts = jwt.split(".");
+    if (parts.length >= 2) {
+      try {
+        const decoded = JSON.parse(
+          Buffer.from(parts[1], "base64url").toString("utf8")
+        ) as { ref?: string };
+        if (decoded?.ref) return decoded.ref;
+      } catch {
+        // ignore malformed JWT
+      }
+    }
+  }
+
+  const dbMatch = env.DATABASE_URL.match(/postgres\.([a-z0-9]+):/i);
+  if (dbMatch?.[1]) {
+    return dbMatch[1];
+  }
+
+  return null;
+}
+
+export function resolveSupabaseStorageConfig(): {
+  url: string | null;
+  bucket: string;
+  serviceRoleKey: string | null;
+} {
+  const configuredUrl = env.SUPABASE_URL?.trim().replace(/\/$/, "") || null;
+  const derivedRef = configuredUrl ? null : extractSupabaseProjectRef();
+  const url = configuredUrl ?? (derivedRef ? `https://${derivedRef}.supabase.co` : null);
+  const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
+
+  return {
+    url,
+    bucket: env.SUPABASE_BUCKET_NAME.trim() || "spl-players-photos",
+    serviceRoleKey,
+  };
+}
 
 export function getAllowedOrigins(): string[] {
   return env.FRONTEND_ORIGIN.split(",")
