@@ -80,7 +80,7 @@ export function PublicDisplayPage() {
     : 0;
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-kp-bg text-kp-text">
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-kp-bg text-kp-text">
       <style>{`
         @keyframes kpBidPulse {
           0% { opacity: 0.72; transform: translateY(4px) scale(0.985); }
@@ -140,12 +140,37 @@ export function PublicDisplayPage() {
         </Link>
       </div>
 
-      {/* Main Full-Screen Projector Composition */}
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-10 sm:px-10 lg:px-14">
+      {/* Floating Outcome Toast Banner (overlay so stage never shifts or overflows) */}
+      {outcomeBanner && (
+        <div
+          className={cn(
+            "fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border px-6 py-3.5 text-base font-bold tracking-tight shadow-2xl backdrop-blur-md md:text-xl",
+            outcomeBanner.outcome === "SOLD"
+              ? "border-kp-emerald/45 bg-kp-emerald-bg text-kp-emerald"
+              : "border-kp-red/45 bg-kp-red-bg text-kp-red"
+          )}
+        >
+          {outcomeBanner.outcome === "SOLD" ? (
+            <CheckCircle2 className="h-6 w-6 shrink-0" />
+          ) : (
+            <XCircle className="h-6 w-6 shrink-0" />
+          )}
+          <span className="truncate">
+            {outcomeBanner.outcome === "SOLD"
+              ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} — ${formatCurrency(
+                  outcomeBanner.finalPrice
+                )}`
+              : `${outcomeBanner.playerName} — UNSOLD`}
+          </span>
+        </div>
+      )}
+
+      {/* Main Full-Screen Projector Composition (strict 100vh fit, no scroll) */}
+      <main className="relative z-10 mx-auto flex h-full w-full max-w-6xl flex-1 flex-col justify-center overflow-hidden px-6 py-4 sm:px-10 sm:py-5 lg:px-14 lg:py-6">
         {/* League Identity Lockup integrated naturally above central spotlight */}
         {activeLeague && (
-          <div className="mb-8 flex flex-col items-center justify-center gap-3 text-center sm:mb-10">
-            <div className="inline-flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
+          <div className="mb-5 flex shrink-0 flex-col items-center justify-center text-center sm:mb-6">
+            <div className="inline-flex flex-col items-center gap-2.5 sm:flex-row sm:gap-5">
               {activeLeague.logoUrl ? (
                 <img
                   src={activeLeague.logoUrl}
@@ -168,30 +193,6 @@ export function PublicDisplayPage() {
                 )}
               </div>
             </div>
-          </div>
-        )}
-
-        {outcomeBanner && (
-          <div
-            className={cn(
-              "mx-auto mb-7 flex w-full max-w-4xl items-center justify-center gap-3 rounded-2xl border px-6 py-4 text-lg font-bold tracking-tight shadow-lg md:text-2xl",
-              outcomeBanner.outcome === "SOLD"
-                ? "border-kp-emerald/45 bg-kp-emerald-bg text-kp-emerald"
-                : "border-kp-red/45 bg-kp-red-bg text-kp-red"
-            )}
-          >
-            {outcomeBanner.outcome === "SOLD" ? (
-              <CheckCircle2 className="h-7 w-7 shrink-0" />
-            ) : (
-              <XCircle className="h-7 w-7 shrink-0" />
-            )}
-            <span>
-              {outcomeBanner.outcome === "SOLD"
-                ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} — ${formatCurrency(
-                    outcomeBanner.finalPrice
-                  )}`
-                : `${outcomeBanner.playerName} — UNSOLD`}
-            </span>
           </div>
         )}
 
@@ -228,9 +229,9 @@ export function PublicDisplayPage() {
         ) : (
           <section
             aria-label="Live player auction stage"
-            className="mx-auto w-full max-w-5xl rounded-3xl border border-kp-border-strong bg-kp-surface/90 px-6 py-8 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.06)] sm:px-10 sm:py-10 lg:px-16 lg:py-12"
+            className="mx-auto w-full max-w-5xl shrink-0 rounded-3xl border border-kp-border-strong bg-kp-surface/90 px-6 py-5 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.06)] sm:px-10 sm:py-6 lg:px-14 lg:py-8"
           >
-            <div className="grid grid-cols-1 items-center gap-10 md:grid-cols-2 lg:gap-16">
+            <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 lg:gap-14">
               {/* LEFT SIDE – Player Portrait + Attached Role Capsule + Name */}
               <div className="flex flex-col items-center">
                 <div className="relative flex flex-col items-center">
@@ -258,7 +259,7 @@ export function PublicDisplayPage() {
                   </div>
                 </div>
 
-                <h1 className="mt-4 text-center text-2xl font-bold tracking-tight text-kp-text sm:text-3xl lg:text-[2.2rem]">
+                <h1 className="mt-3 text-center text-2xl font-bold tracking-tight text-kp-text sm:text-3xl lg:text-[2.1rem]">
                   {currentLot.player.name}
                 </h1>
               </div>
@@ -283,7 +284,7 @@ export function PublicDisplayPage() {
                 </div>
 
                 {/* Highest-Bidding Team: Large Dominant Logo + Smaller Team Name */}
-                <div className="mt-8 w-full border-t border-kp-border pt-7">
+                <div className="mt-6 w-full border-t border-kp-border pt-5">
                   {leadingTeam ? (
                     <div
                       key={`team-${leadingTeam.id}-${bidPulseKey}`}
