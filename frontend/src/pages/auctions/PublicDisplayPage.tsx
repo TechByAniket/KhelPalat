@@ -76,6 +76,13 @@ export function PublicDisplayPage() {
 
   useEffect(() => () => clearSequenceTimers(), []);
 
+  // Allow celebrations to replay cleanly if an auction is reset back to DRAFT
+  useEffect(() => {
+    if (liveState?.auction.status === "DRAFT") {
+      celebratedLotIdsRef.current.clear();
+    }
+  }, [liveState?.auction.status]);
+
   // Sync displayedState when no celebration/wipe is holding the finalized lot on screen
   useEffect(() => {
     if (liveState && !outcomeSequence) {

@@ -95,22 +95,21 @@ function CelebrationParticleCanvas({
       const { w, h } = getViewport();
 
       if (reducedMotion) {
-        // Gentle slow-falling confetti across viewport width for reduced motion
-        const count = 45;
+        const count = 48;
         for (let i = 0; i < count; i++) {
           particles.push({
             x: Math.random() * w,
             y: -20 - Math.random() * h * 0.25,
-            vx: (Math.random() - 0.5) * 40,
-            vy: 90 + Math.random() * 70,
+            vx: (Math.random() - 0.5) * 35,
+            vy: 85 + Math.random() * 65,
             size: 9 + Math.random() * 6,
             aspect: 0.55,
             color: SOLD_COLORS[i % SOLD_COLORS.length],
             rotation: Math.random() * Math.PI * 2,
-            vr: (Math.random() - 0.5) * 1.2,
+            vr: (Math.random() - 0.5) * 1.1,
             tilt: Math.random() * Math.PI * 2,
-            vt: 1.5,
-            gravity: 30,
+            vt: 1.4,
+            gravity: 25,
             drag: 0.99,
             age: 0,
             maxLife: 2.3,
@@ -156,7 +155,7 @@ function CelebrationParticleCanvas({
 
       const edgeSpeed = Math.max(680, Math.min(1250, Math.hypot(w, h) * 0.72));
 
-      // 1. Left-bottom edge cannon -> sprays diagonally across screen & right edge
+      // Left & Right edge cannons
       pushCannon(
         w * 0.03,
         h * 0.85,
@@ -166,8 +165,6 @@ function CelebrationParticleCanvas({
         edgeSpeed * 1.05,
         Math.round(48 * multiplier)
       );
-
-      // 2. Right-bottom edge cannon -> sprays diagonally across screen & left edge
       pushCannon(
         w * 0.97,
         h * 0.85,
@@ -178,7 +175,7 @@ function CelebrationParticleCanvas({
         Math.round(48 * multiplier)
       );
 
-      // 3. Center explosion burst outward in 360 degrees
+      // Center 360° burst
       pushCannon(
         w * 0.5,
         h * 0.44,
@@ -189,7 +186,7 @@ function CelebrationParticleCanvas({
         Math.round(44 * multiplier)
       );
 
-      // 4. Full-width top curtain confetti raining from top across 100vw
+      // Full-width top curtain rain across 100vw
       const topCount = Math.round(72 * multiplier);
       for (let i = 0; i < topCount; i++) {
         particles.push({
@@ -269,7 +266,8 @@ function CelebrationParticleCanvas({
         if (p.age >= p.maxLife) continue;
 
         const lifeRatio = p.age / p.maxLife;
-        const alpha = lifeRatio < 0.72 ? 1 : Math.max(0, 1 - (lifeRatio - 0.72) / 0.28);
+        const alpha =
+          lifeRatio < 0.72 ? 1 : Math.max(0, 1 - (lifeRatio - 0.72) / 0.28);
         if (alpha <= 0.01) continue;
 
         aliveCount++;
@@ -295,7 +293,8 @@ function CelebrationParticleCanvas({
         } else {
           const scaleY = Math.max(0.28, Math.abs(Math.cos(p.tilt)));
           const width = p.size;
-          const height = p.size * p.aspect * scaleY * (p.shape === "streamer" ? 1.8 : 1);
+          const height =
+            p.size * p.aspect * scaleY * (p.shape === "streamer" ? 1.8 : 1);
           ctx.fillRect(-width * 0.5, -height * 0.5, width, height);
         }
         ctx.restore();
@@ -319,16 +318,15 @@ function CelebrationParticleCanvas({
     };
   }, [outcome, active, reducedMotion]);
 
-  if (!active || typeof document === "undefined") return null;
+  if (!active) return null;
 
-  return createPortal(
+  return (
     <canvas
       ref={canvasRef}
       data-testid="projector-confetti-canvas"
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[90] h-screen w-screen"
-    />,
-    document.body
+      className="pointer-events-none fixed inset-0 z-20 h-screen w-screen"
+    />
   );
 }
 
@@ -340,11 +338,24 @@ export function OutcomeTransitionOverlay({
   const isWiping = phase === "WIPING_COVER" || phase === "WIPING_REVEAL";
   const isSold = data.outcome === "SOLD";
 
+  const backdropStyle: React.CSSProperties = {
+    background: isSold
+      ? "radial-gradient(circle at 50% 45%, rgba(16,185,129,0.20) 0%, rgba(5,5,5,0.92) 64%)"
+      : "radial-gradient(circle at 50% 45%, rgba(239,68,68,0.20) 0%, rgba(249,115,22,0.10) 35%, rgba(5,5,5,0.94) 68%)",
+    ...(reducedMotion
+      ? undefined
+      : {
+          animation: isSold
+            ? "kpFadeInBackdrop 200ms ease-out forwards"
+            : "kpFadeInBackdrop 200ms ease-out forwards, kpUnsoldShake 420ms ease-out 220ms",
+        }),
+  };
+
   const overlayContent = (
     <div
       aria-live="assertive"
       data-testid="projector-outcome-overlay"
-      className="pointer-events-none fixed inset-0 z-[80] overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-[9999] h-screen w-screen overflow-hidden"
     >
       <style>{`
         @keyframes kpFadeInBackdrop {
@@ -403,25 +414,17 @@ export function OutcomeTransitionOverlay({
         }
       `}</style>
 
-      {/* Celebration Backdrop + Stage */}
+      {/* Layer 1 (z-10): Backdrop & Celebration Stage */}
       {phase !== "WIPING_REVEAL" && (
         <div
-          style={
-            reducedMotion
-              ? undefined
-              : {
-                  animation: isSold
-                    ? "kpFadeInBackdrop 200ms ease-out forwards"
-                    : "kpFadeInBackdrop 200ms ease-out forwards, kpUnsoldShake 420ms ease-out 220ms",
-                }
-          }
-          className={cnBackdrop(isSold)}
+          style={backdropStyle}
+          className="fixed inset-0 z-10 flex flex-col items-center justify-center px-6 backdrop-blur-md"
         >
           {isSold ? (
             <>
-              <div className="relative z-10 flex flex-col items-center">
-                {!reducedMotion && (
-                  <div className="relative mb-2 flex h-24 w-24 items-center justify-center">
+              <div className="relative flex flex-col items-center">
+                <div className="relative mb-2 flex h-24 w-24 items-center justify-center">
+                  {!reducedMotion && (
                     <span
                       style={{
                         animation:
@@ -429,61 +432,65 @@ export function OutcomeTransitionOverlay({
                       }}
                       className="absolute h-16 w-16 rounded-full border-2 border-kp-amber/85 opacity-0"
                     />
-                    <svg
-                      viewBox="0 0 96 96"
-                      className="relative z-10 h-20 w-20 origin-bottom-right drop-shadow-[0_12px_28px_rgba(251,191,36,0.35)]"
-                      style={{
-                        animation:
-                          "kpHammerStrike 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
-                      }}
-                      fill="none"
-                    >
-                      <rect
-                        x="44"
-                        y="40"
-                        width="10"
-                        height="46"
-                        rx="5"
-                        transform="rotate(-40 44 40)"
-                        fill="#d97706"
-                      />
-                      <rect
-                        x="27"
-                        y="23"
-                        width="24"
-                        height="34"
-                        rx="5"
-                        transform="rotate(-40 27 23)"
-                        fill="#f5f5f5"
-                        stroke="#fbbf24"
-                        strokeWidth="2.5"
-                      />
-                      <rect
-                        x="23"
-                        y="26"
-                        width="6"
-                        height="34"
-                        rx="2"
-                        transform="rotate(-40 23 26)"
-                        fill="#fbbf24"
-                      />
-                      <rect
-                        x="43"
-                        y="10"
-                        width="6"
-                        height="34"
-                        rx="2"
-                        transform="rotate(-40 43 10)"
-                        fill="#fbbf24"
-                      />
-                    </svg>
-                  </div>
-                )}
+                  )}
+                  <svg
+                    viewBox="0 0 96 96"
+                    className="relative z-10 h-20 w-20 origin-bottom-right drop-shadow-[0_12px_28px_rgba(251,191,36,0.35)]"
+                    style={
+                      reducedMotion
+                        ? { transform: "rotate(-8deg)" }
+                        : {
+                            animation:
+                              "kpHammerStrike 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
+                          }
+                    }
+                    fill="none"
+                  >
+                    <rect
+                      x="44"
+                      y="40"
+                      width="10"
+                      height="46"
+                      rx="5"
+                      transform="rotate(-40 44 40)"
+                      fill="#d97706"
+                    />
+                    <rect
+                      x="27"
+                      y="23"
+                      width="24"
+                      height="34"
+                      rx="5"
+                      transform="rotate(-40 27 23)"
+                      fill="#f5f5f5"
+                      stroke="#fbbf24"
+                      strokeWidth="2.5"
+                    />
+                    <rect
+                      x="23"
+                      y="26"
+                      width="6"
+                      height="34"
+                      rx="2"
+                      transform="rotate(-40 23 26)"
+                      fill="#fbbf24"
+                    />
+                    <rect
+                      x="43"
+                      y="10"
+                      width="6"
+                      height="34"
+                      rx="2"
+                      transform="rotate(-40 43 10)"
+                      fill="#fbbf24"
+                    />
+                  </svg>
+                </div>
 
                 <div
                   style={
                     reducedMotion
-                      ? undefined
+                      ? { transform: "rotate(-6deg)" }
                       : {
                           animation:
                             "kpStampSlam 480ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both",
@@ -506,7 +513,7 @@ export function OutcomeTransitionOverlay({
                           "kpWinnerReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) 420ms both",
                       }
                 }
-                className="relative z-10 mt-9 flex flex-col items-center text-center"
+                className="mt-9 flex flex-col items-center text-center"
               >
                 <div className="text-lg font-semibold tracking-tight text-kp-text-secondary sm:text-2xl">
                   {data.playerName}
@@ -538,11 +545,11 @@ export function OutcomeTransitionOverlay({
               </div>
             </>
           ) : (
-            <div className="relative z-10 flex flex-col items-center text-center">
+            <div className="flex flex-col items-center text-center">
               <div
                 style={
                   reducedMotion
-                    ? undefined
+                    ? { transform: "rotate(5deg)" }
                     : {
                         animation:
                           "kpUnsoldStampSlam 460ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both",
@@ -588,7 +595,14 @@ export function OutcomeTransitionOverlay({
         </div>
       )}
 
-      {/* Cricket Ball Diagonal Wipe Cover -> Reveal Next Player */}
+      {/* Layer 2 (z-20): Full-Screen 100vw x 100vh Canvas Confetti / Embers */}
+      <CelebrationParticleCanvas
+        outcome={data.outcome}
+        active={phase !== "WIPING_REVEAL"}
+        reducedMotion={reducedMotion}
+      />
+
+      {/* Layer 3 (z-30) & 4 (z-40): Cricket Ball Diagonal Wipe -> Next Player */}
       {isWiping && (
         <>
           <div
@@ -605,9 +619,15 @@ export function OutcomeTransitionOverlay({
                         : "kpWipeRevealFade 570ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
                   }
             }
-            className="absolute inset-0 z-20 bg-kp-bg"
+            className="fixed inset-0 z-30 bg-kp-bg"
           >
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(239,68,68,0.10)_0%,rgba(16,185,129,0.06)_38%,transparent_72%)]" />
+            <div
+              style={{
+                background:
+                  "radial-gradient(circle at 50% 50%, rgba(239,68,68,0.12) 0%, rgba(16,185,129,0.06) 38%, transparent 72%)",
+              }}
+              className="absolute inset-0"
+            />
           </div>
 
           {!reducedMotion && isWiping && (
@@ -615,7 +635,7 @@ export function OutcomeTransitionOverlay({
               style={{
                 animation: "kpBallSweep 1280ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
               }}
-              className="fixed left-0 top-0 z-30 h-32 w-32 sm:h-40 sm:w-40 lg:h-44 lg:w-44"
+              className="fixed left-0 top-0 z-40 h-32 w-32 sm:h-40 sm:w-40 lg:h-44 lg:w-44"
             >
               <svg
                 viewBox="0 0 160 160"
@@ -668,25 +688,9 @@ export function OutcomeTransitionOverlay({
     </div>
   );
 
-  return (
-    <>
-      {typeof document !== "undefined"
-        ? createPortal(overlayContent, document.body)
-        : overlayContent}
-      <CelebrationParticleCanvas
-        outcome={data.outcome}
-        active={phase !== "WIPING_REVEAL"}
-        reducedMotion={reducedMotion}
-      />
-    </>
-  );
-}
-
-function cnBackdrop(isSold: boolean): string {
-  const tint = isSold
-    ? "bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.16)_0%,rgba(5,5,5,0.94)_62%)]"
-    : "bg-[radial-gradient(circle_at_50%_45%,rgba(239,68,68,0.16)_0%,rgba(249,115,22,0.08)_35%,rgba(5,5,5,0.95)_66%)]";
-  return `fixed inset-0 flex flex-col items-center justify-center px-6 backdrop-blur-md ${tint}`;
+  return typeof document !== "undefined"
+    ? createPortal(overlayContent, document.body)
+    : overlayContent;
 }
 
 export const SoldTransitionOverlay = OutcomeTransitionOverlay;
