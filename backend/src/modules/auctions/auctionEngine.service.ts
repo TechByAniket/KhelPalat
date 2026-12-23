@@ -931,6 +931,10 @@ export async function finalizeCurrentLot(
         throw new AppError("Active lot is already finalized", 400, "LOT_NOT_ACTIVE");
       }
 
+      if (fromTimer && (!lot.deadlineAt || auction.timerSeconds <= 0)) {
+        return null;
+      }
+
       if (fromTimer && lot.deadlineAt && lot.deadlineAt.getTime() > Date.now()) {
         return {
           rescheduleOnly: true as const,
@@ -1062,7 +1066,10 @@ export async function finalizeCurrentLot(
 
         if (nextLot) {
           nextLotId = nextLot.id;
-          nextDeadlineAt = new Date(Date.now() + auction.timerSeconds * 1000);
+          nextDeadlineAt =
+            auction.timerSeconds > 0
+              ? new Date(Date.now() + auction.timerSeconds * 1000)
+              : null;
 
           await tx.auctionLot.update({
             where: { id: nextLot.id },

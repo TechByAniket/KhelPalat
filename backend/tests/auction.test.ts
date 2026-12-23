@@ -343,4 +343,44 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 15000);
+
+  it("keeps next player lot ACTIVE without auto-unsold when timerSeconds is 0 (unlimited)", async () => {
+    const f = await setupAuctionFixture(BiddingMode.AUCTIONEER, 0);
+
+    const startRes = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/start`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .expect(200);
+
+    const lot1Id = startRes.body.data.auction.currentLot.id as string;
+    expect(startRes.body.data.auction.currentLot.deadlineAt).toBeNull();
+
+    await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .send({ lotId: lot1Id, teamId: f.team1Id, amount: 100000 })
+      .expect(201);
+
+    const soldRes = await request(app)
+      .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/sold`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .send({ lotId: lot1Id, autoAdvance: true })
+      .expect(200);
+
+    expect(soldRes.body.data.outcome).toBe("SOLD");
+    expect(soldRes.body.data.nextLotId).toBeTruthy();
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    const stateRes = await request(app)
+      .get(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/state`)
+      .set("Authorization", `Bearer ${f.auctioneer.token}`)
+      .expect(200);
+
+    expect(stateRes.body.data.auction.status).toBe(AuctionStatus.LIVE);
+    expect(stateRes.body.data.auction.currentLot).toBeTruthy();
+    expect(stateRes.body.data.auction.currentLot.id).toBe(soldRes.body.data.nextLotId);
+    expect(stateRes.body.data.auction.currentLot.status).toBe(LotStatus.ACTIVE);
+    expect(stateRes.body.data.auction.currentLot.deadlineAt).toBeNull();
+  });
 });
