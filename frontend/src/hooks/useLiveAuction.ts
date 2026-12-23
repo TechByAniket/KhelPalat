@@ -15,9 +15,14 @@ interface FinalizedPayload {
 }
 
 export interface LotOutcomeBanner {
+  lotId?: string;
   outcome: "SOLD" | "UNSOLD";
   playerName: string;
+  playerRole?: string;
+  playerImageUrl?: string | null;
   teamName?: string;
+  teamShortName?: string | null;
+  teamLogoUrl?: string | null;
   finalPrice?: number | null;
 }
 
@@ -283,22 +288,41 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
 
     socket.on("auction:player_sold", (payload: FinalizedPayload) => {
       const current = latestStateRef.current;
-      const lot = current?.auction.lots?.find((l) => l.id === payload.lotId);
+      const matchedCurrentLot =
+        current?.auction.currentLot?.id === payload.lotId
+          ? current.auction.currentLot
+          : undefined;
+      const lot =
+        matchedCurrentLot ??
+        current?.auction.lots?.find((l) => l.id === payload.lotId);
       const team = current?.teams.find((t) => t.id === payload.winningTeamId);
       setOutcomeBanner({
+        lotId: payload.lotId,
         outcome: "SOLD",
         playerName: lot?.player.name ?? "Player",
+        playerRole: lot?.player.role,
+        playerImageUrl: matchedCurrentLot?.player.imageUrl ?? null,
         teamName: team?.name ?? "Winning Team",
+        teamShortName: team?.shortName ?? null,
+        teamLogoUrl: team?.logoUrl ?? null,
         finalPrice: payload.finalPrice,
       });
     });
 
     socket.on("auction:player_unsold", (payload: FinalizedPayload) => {
       const current = latestStateRef.current;
-      const lot = current?.auction.lots?.find((l) => l.id === payload.lotId);
+      const matchedCurrentLot =
+        current?.auction.currentLot?.id === payload.lotId
+          ? current.auction.currentLot
+          : undefined;
+      const lot =
+        matchedCurrentLot ??
+        current?.auction.lots?.find((l) => l.id === payload.lotId);
       setOutcomeBanner({
+        lotId: payload.lotId,
         outcome: "UNSOLD",
         playerName: lot?.player.name ?? "Player",
+        playerRole: lot?.player.role,
       });
     });
 

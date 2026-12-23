@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -8,6 +8,11 @@ import {
   XCircle,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import {
+  SoldTransitionOverlay,
+  type SoldCelebrationData,
+  type SoldTransitionPhase,
+} from "@/components/auctions/SoldTransitionOverlay";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -15,6 +20,12 @@ import { StatusIndicator } from "@/components/ui/StatusIndicator";
 import { useLeague } from "@/context/LeagueContext";
 import { useLiveAuction } from "@/hooks/useLiveAuction";
 import { cn, formatCurrency, getInitials } from "@/lib/utils";
+import type { LiveAuctionState } from "@/types";
+
+interface SoldSequenceState {
+  phase: SoldTransitionPhase;
+  data: SoldCelebrationData;
+}
 
 export function PublicDisplayPage() {
   const { auctionId = "" } = useParams<{ auctionId: string }>();
@@ -31,8 +42,119 @@ export function PublicDisplayPage() {
     outcomeBanner,
   } = useLiveAuction(resolvedLeagueId, auctionId);
 
-  const auction = liveState?.auction;
-  const teams = useMemo(() => liveState?.teams ?? [], [liveState?.teams]);
+  const [displayedState, setDisplayedState] = useState<LiveAuctionState | null>(
+    null
+  );
+  const [soldSequence, setSoldSequence] = useState<SoldSequenceState | null>(
+    null
+  );
+  const [reducedMotion, setReducedMotion] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false
+  );
+
+  const latestLiveStateRef = useRef<LiveAuctionState | null>(liveState);
+  latestLiveStateRef.current = liveState;
+
+  const celebratedLotIdsRef = useRef<Set<string>>(new Set());
+  const timersRef = useRef<number[]>([]);
+
+  const clearSequenceTimers = () => {
+    for (const timer of timersRef.current) {
+      window.clearTimeout(timer);
+    }
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReducedMotion(mq.matches);
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  // Cleanup all animation timers on unmount
+  useEffect(() => () => clearSequenceTimers(), []);
+
+  // Keep displayed state in sync when no SOLD transition is actively holding the previous lot
+  useEffect(() => {
+    if (liveState && !soldSequence) {
+      setDisplayedState(liveState);
+    }
+  }, [liveState, soldSequence]);
+
+  // Preload next player portrait during SOLD celebration so reveal is seamless
+  useEffect(() => {
+    const nextPhotoUrl = liveState?.auction.currentLot?.player.imageUrl;
+    if (soldSequence && nextPhotoUrl) {
+      const img = new Image();
+      img.src = nextPhotoUrl;
+    }
+  }, [soldSequence, liveState?.auction.currentLot?.player.imageUrl]);
+
+  // Trigger synchronized SOLD celebration + cricket-ball wipe strictly on backend SOLD event
+  useEffect(() => {
+    if (!outcomeBanner || outcomeBanner.outcome !== "SOLD" || !outcomeBanner.lotId) {
+      return;
+    }
+    const lotId = outcomeBanner.lotId;
+    if (celebratedLotIdsRef.current.has(lotId)) {
+      return;
+    }
+    celebratedLotIdsRef.current.add(lotId);
+    clearSequenceTimers();
+
+    const celebrationData: SoldCelebrationData = {
+      lotId,
+      playerName: outcomeBanner.playerName,
+      playerRole: outcomeBanner.playerRole,
+      playerImageUrl: outcomeBanner.playerImageUrl,
+      teamName: outcomeBanner.teamName ?? "Winning Team",
+      teamShortName: outcomeBanner.teamShortName,
+      teamLogoUrl: outcomeBanner.teamLogoUrl,
+      finalPrice: outcomeBanner.finalPrice ?? 0,
+    };
+
+    if (reducedMotion) {
+      setSoldSequence({ phase: "CELEBRATING", data: celebrationData });
+      timersRef.current.push(
+        window.setTimeout(() => {
+          setSoldSequence({ phase: "WIPING_COVER", data: celebrationData });
+        }, 1200),
+        window.setTimeout(() => {
+          setDisplayedState(latestLiveStateRef.current);
+          setSoldSequence({ phase: "WIPING_REVEAL", data: celebrationData });
+        }, 1450),
+        window.setTimeout(() => {
+          setSoldSequence(null);
+          setDisplayedState(latestLiveStateRef.current);
+        }, 1750)
+      );
+      return;
+    }
+
+    setSoldSequence({ phase: "CELEBRATING", data: celebrationData });
+
+    timersRef.current.push(
+      window.setTimeout(() => {
+        setSoldSequence({ phase: "WIPING_COVER", data: celebrationData });
+      }, 2250),
+      window.setTimeout(() => {
+        setDisplayedState(latestLiveStateRef.current);
+        setSoldSequence({ phase: "WIPING_REVEAL", data: celebrationData });
+      }, 2980),
+      window.setTimeout(() => {
+        setSoldSequence(null);
+        setDisplayedState(latestLiveStateRef.current);
+      }, 3550)
+    );
+  }, [outcomeBanner, reducedMotion]);
+
+  const activeState = displayedState ?? liveState;
+  const auction = activeState?.auction;
+  const teams = useMemo(() => activeState?.teams ?? [], [activeState?.teams]);
   const currentLot = auction?.currentLot ?? null;
 
   const activeLeague = useMemo(
@@ -140,29 +262,32 @@ export function PublicDisplayPage() {
         </Link>
       </div>
 
-      {/* Floating Outcome Toast Banner (overlay so stage never shifts or overflows) */}
-      {outcomeBanner && (
-        <div
-          className={cn(
-            "fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border px-6 py-3.5 text-base font-bold tracking-tight shadow-2xl backdrop-blur-md md:text-xl",
-            outcomeBanner.outcome === "SOLD"
-              ? "border-kp-emerald/45 bg-kp-emerald-bg text-kp-emerald"
-              : "border-kp-red/45 bg-kp-red-bg text-kp-red"
-          )}
-        >
-          {outcomeBanner.outcome === "SOLD" ? (
-            <CheckCircle2 className="h-6 w-6 shrink-0" />
-          ) : (
-            <XCircle className="h-6 w-6 shrink-0" />
-          )}
+      {/* UNSOLD Banner (SOLD uses full cinematic celebration overlay) */}
+      {outcomeBanner && outcomeBanner.outcome === "UNSOLD" && !soldSequence && (
+        <div className="fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border border-kp-red/45 bg-kp-red-bg px-6 py-3.5 text-base font-bold tracking-tight text-kp-red shadow-2xl backdrop-blur-md md:text-xl">
+          <XCircle className="h-6 w-6 shrink-0" />
+          <span className="truncate">{outcomeBanner.playerName} — UNSOLD</span>
+        </div>
+      )}
+
+      {/* Fallback mini SOLD pill only if an outcome arrived without lotId */}
+      {outcomeBanner && outcomeBanner.outcome === "SOLD" && !outcomeBanner.lotId && (
+        <div className="fixed left-1/2 top-4 z-40 flex w-[min(92vw,42rem)] -translate-x-1/2 items-center justify-center gap-3 rounded-2xl border border-kp-emerald/45 bg-kp-emerald-bg px-6 py-3.5 text-base font-bold tracking-tight text-kp-emerald shadow-2xl backdrop-blur-md md:text-xl">
+          <CheckCircle2 className="h-6 w-6 shrink-0" />
           <span className="truncate">
-            {outcomeBanner.outcome === "SOLD"
-              ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} — ${formatCurrency(
-                  outcomeBanner.finalPrice
-                )}`
-              : `${outcomeBanner.playerName} — UNSOLD`}
+            {outcomeBanner.playerName} SOLD to {outcomeBanner.teamName} —{" "}
+            {formatCurrency(outcomeBanner.finalPrice)}
           </span>
         </div>
+      )}
+
+      {/* Cinematic SOLD Celebration + Cricket Ball Wipe */}
+      {soldSequence && (
+        <SoldTransitionOverlay
+          phase={soldSequence.phase}
+          data={soldSequence.data}
+          reducedMotion={reducedMotion}
+        />
       )}
 
       {/* Main Full-Screen Projector Composition (strict 100vh fit, no scroll) */}
