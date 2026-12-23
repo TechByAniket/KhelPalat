@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { formatCurrency, getInitials } from "@/lib/utils";
 
 export type SoldTransitionPhase =
@@ -38,12 +39,21 @@ interface Particle {
   vt: number;
   gravity: number;
   drag: number;
-  alpha: number;
-  decay: number;
-  shape: "rect" | "circle";
+  age: number;
+  maxLife: number;
+  shape: "rect" | "circle" | "streamer";
 }
 
-const SOLD_COLORS = ["#34d399", "#10b981", "#fbbf24", "#ffffff", "#38bdf8"];
+const SOLD_COLORS = [
+  "#34d399",
+  "#10b981",
+  "#fbbf24",
+  "#f59e0b",
+  "#ffffff",
+  "#38bdf8",
+  "#f43f5e",
+  "#a78bfa",
+];
 const UNSOLD_COLORS = ["#f87171", "#fb923c", "#ef4444", "#fbbf24"];
 
 function CelebrationParticleCanvas({
@@ -58,150 +68,267 @@ function CelebrationParticleCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    if (!active || reducedMotion) return;
+    if (!active || typeof window === "undefined") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const getViewport = () => ({
+      w: window.innerWidth,
+      h: window.innerHeight,
+    });
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const resize = () => {
-      canvas.width = Math.floor(window.innerWidth * dpr);
-      canvas.height = Math.floor(window.innerHeight * dpr);
+      const { w, h } = getViewport();
+      canvas.width = Math.max(1, Math.floor(w * dpr));
+      canvas.height = Math.max(1, Math.floor(h * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
     window.addEventListener("resize", resize);
 
-    const w = window.innerWidth;
-    const h = window.innerHeight;
     const particles: Particle[] = [];
 
-    if (outcome === "SOLD") {
-      // Left & right celebratory cannons + top center shower
-      const spawnBurst = (
-        originX: number,
-        originY: number,
+    const spawnSoldWave = (multiplier: number) => {
+      const { w, h } = getViewport();
+
+      if (reducedMotion) {
+        // Gentle slow-falling confetti across viewport width for reduced motion
+        const count = 45;
+        for (let i = 0; i < count; i++) {
+          particles.push({
+            x: Math.random() * w,
+            y: -20 - Math.random() * h * 0.25,
+            vx: (Math.random() - 0.5) * 40,
+            vy: 90 + Math.random() * 70,
+            size: 9 + Math.random() * 6,
+            aspect: 0.55,
+            color: SOLD_COLORS[i % SOLD_COLORS.length],
+            rotation: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 1.2,
+            tilt: Math.random() * Math.PI * 2,
+            vt: 1.5,
+            gravity: 30,
+            drag: 0.99,
+            age: 0,
+            maxLife: 2.3,
+            shape: i % 4 === 0 ? "circle" : "rect",
+          });
+        }
+        return;
+      }
+
+      const pushCannon = (
+        ox: number,
+        oy: number,
         angleMin: number,
         angleMax: number,
+        minSpeed: number,
+        maxSpeed: number,
         count: number
       ) => {
         for (let i = 0; i < count; i++) {
           const angle = angleMin + Math.random() * (angleMax - angleMin);
-          const speed = 10 + Math.random() * 14;
+          const speed = minSpeed + Math.random() * (maxSpeed - minSpeed);
+          const r = i % 7;
           particles.push({
-            x: originX,
-            y: originY,
+            x: ox,
+            y: oy,
             vx: Math.cos(angle) * speed,
             vy: Math.sin(angle) * speed,
-            size: 7 + Math.random() * 7,
-            aspect: 0.45 + Math.random() * 0.45,
-            color: SOLD_COLORS[i % SOLD_COLORS.length],
+            size: r === 0 ? 15 + Math.random() * 6 : 10 + Math.random() * 7,
+            aspect: r === 0 ? 0.32 : 0.5 + Math.random() * 0.4,
+            color: SOLD_COLORS[(i + Math.floor(Math.random() * 4)) % SOLD_COLORS.length],
             rotation: Math.random() * Math.PI * 2,
-            vr: (Math.random() - 0.5) * 0.22,
+            vr: (Math.random() - 0.5) * 10,
             tilt: Math.random() * Math.PI * 2,
-            vt: 0.08 + Math.random() * 0.12,
-            gravity: 0.28 + Math.random() * 0.12,
+            vt: 4 + Math.random() * 6,
+            gravity: 480 + Math.random() * 200,
             drag: 0.985,
-            alpha: 1,
-            decay: 0.0042 + Math.random() * 0.003,
-            shape: i % 5 === 0 ? "circle" : "rect",
+            age: 0,
+            maxLife: 2.8 + Math.random() * 1.1,
+            shape: r === 0 ? "streamer" : r === 3 ? "circle" : "rect",
           });
         }
       };
 
-      // Left side cannon shooting up-right
-      spawnBurst(w * 0.12, h * 0.78, -Math.PI * 0.42, -Math.PI * 0.16, 48);
-      // Right side cannon shooting up-left
-      spawnBurst(w * 0.88, h * 0.78, -Math.PI * 0.84, -Math.PI * 0.58, 48);
-      // Center burst right behind stamp
-      spawnBurst(w * 0.5, h * 0.42, -Math.PI, 0, 34);
-    } else {
-      // Controlled warm crimson/orange embers drifting outward from center stamp
-      for (let i = 0; i < 54; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 2.5 + Math.random() * 7.5;
+      const edgeSpeed = Math.max(680, Math.min(1250, Math.hypot(w, h) * 0.72));
+
+      // 1. Left-bottom edge cannon -> sprays diagonally across screen & right edge
+      pushCannon(
+        w * 0.03,
+        h * 0.85,
+        -Math.PI * 0.46,
+        -Math.PI * 0.14,
+        edgeSpeed * 0.62,
+        edgeSpeed * 1.05,
+        Math.round(48 * multiplier)
+      );
+
+      // 2. Right-bottom edge cannon -> sprays diagonally across screen & left edge
+      pushCannon(
+        w * 0.97,
+        h * 0.85,
+        -Math.PI * 0.86,
+        -Math.PI * 0.54,
+        edgeSpeed * 0.62,
+        edgeSpeed * 1.05,
+        Math.round(48 * multiplier)
+      );
+
+      // 3. Center explosion burst outward in 360 degrees
+      pushCannon(
+        w * 0.5,
+        h * 0.44,
+        0,
+        Math.PI * 2,
+        240,
+        660,
+        Math.round(44 * multiplier)
+      );
+
+      // 4. Full-width top curtain confetti raining from top across 100vw
+      const topCount = Math.round(72 * multiplier);
+      for (let i = 0; i < topCount; i++) {
         particles.push({
-          x: w * 0.5 + (Math.random() - 0.5) * 180,
-          y: h * 0.44 + (Math.random() - 0.5) * 60,
+          x: Math.random() * w,
+          y: -15 - Math.random() * 120,
+          vx: (Math.random() - 0.5) * 180,
+          vy: 140 + Math.random() * 260,
+          size: 9 + Math.random() * 8,
+          aspect: 0.45 + Math.random() * 0.45,
+          color: SOLD_COLORS[i % SOLD_COLORS.length],
+          rotation: Math.random() * Math.PI * 2,
+          vr: (Math.random() - 0.5) * 8,
+          tilt: Math.random() * Math.PI * 2,
+          vt: 4 + Math.random() * 5,
+          gravity: 240 + Math.random() * 140,
+          drag: 0.992,
+          age: 0,
+          maxLife: 3.1 + Math.random() * 0.9,
+          shape: i % 5 === 0 ? "circle" : "rect",
+        });
+      }
+    };
+
+    const spawnUnsoldEmbers = () => {
+      const { w, h } = getViewport();
+      const count = reducedMotion ? 24 : 70;
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = reducedMotion ? 50 + Math.random() * 60 : 120 + Math.random() * 320;
+        particles.push({
+          x: w * 0.5 + (Math.random() - 0.5) * (w * 0.45),
+          y: h * 0.44 + (Math.random() - 0.5) * (h * 0.2),
           vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 1.5,
-          size: 4 + Math.random() * 5,
+          vy: Math.sin(angle) * speed - 60,
+          size: 5 + Math.random() * 6,
           aspect: 1,
           color: UNSOLD_COLORS[i % UNSOLD_COLORS.length],
-          rotation: Math.random() * Math.PI * 2,
-          vr: (Math.random() - 0.5) * 0.12,
+          rotation: 0,
+          vr: 0,
           tilt: 0,
-          vt: 0.05,
-          gravity: 0.14 + Math.random() * 0.08,
-          drag: 0.97,
-          alpha: 0.95,
-          decay: 0.007 + Math.random() * 0.005,
+          vt: 0,
+          gravity: 120 + Math.random() * 80,
+          drag: 0.975,
+          age: 0,
+          maxLife: 2.2 + Math.random() * 0.8,
           shape: "circle",
         });
       }
+    };
+
+    let wave2Timer: number | null = null;
+    if (outcome === "SOLD") {
+      spawnSoldWave(1);
+      if (!reducedMotion) {
+        wave2Timer = window.setTimeout(() => spawnSoldWave(0.65), 420);
+      }
+    } else {
+      spawnUnsoldEmbers();
     }
 
     let rafId = 0;
-    const render = () => {
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      let alive = false;
+    let lastTime = performance.now();
 
-      for (const p of particles) {
-        if (p.alpha <= 0.02) continue;
-        alive = true;
+    const render = (now: number) => {
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
 
-        p.vx *= p.drag;
-        p.vy = p.vy * p.drag + p.gravity;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.rotation += p.vr;
-        p.tilt += p.vt;
-        p.alpha = Math.max(0, p.alpha - p.decay);
+      const { w, h } = getViewport();
+      ctx.clearRect(0, 0, w, h);
+
+      let aliveCount = 0;
+      const dragPow = dt * 60;
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.age += dt;
+        if (p.age >= p.maxLife) continue;
+
+        const lifeRatio = p.age / p.maxLife;
+        const alpha = lifeRatio < 0.72 ? 1 : Math.max(0, 1 - (lifeRatio - 0.72) / 0.28);
+        if (alpha <= 0.01) continue;
+
+        aliveCount++;
+
+        const factor = Math.pow(p.drag, dragPow);
+        p.vx *= factor;
+        p.vy = p.vy * factor + p.gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rotation += p.vr * dt;
+        p.tilt += p.vt * dt;
 
         ctx.save();
-        ctx.globalAlpha = p.alpha;
+        ctx.globalAlpha = alpha;
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
         ctx.fillStyle = p.color;
 
         if (p.shape === "circle") {
           ctx.beginPath();
-          ctx.arc(0, 0, p.size * 0.5, 0, Math.PI * 2);
+          ctx.arc(0, 0, p.size * 0.45, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          const scaleY = Math.max(0.25, Math.abs(Math.cos(p.tilt)));
-          ctx.fillRect(
-            -p.size * 0.5,
-            (-p.size * p.aspect * scaleY) * 0.5,
-            p.size,
-            p.size * p.aspect * scaleY
-          );
+          const scaleY = Math.max(0.28, Math.abs(Math.cos(p.tilt)));
+          const width = p.size;
+          const height = p.size * p.aspect * scaleY * (p.shape === "streamer" ? 1.8 : 1);
+          ctx.fillRect(-width * 0.5, -height * 0.5, width, height);
         }
         ctx.restore();
       }
 
-      if (alive) {
+      if (aliveCount > 0) {
         rafId = window.requestAnimationFrame(render);
+      } else {
+        ctx.clearRect(0, 0, w, h);
       }
     };
 
     rafId = window.requestAnimationFrame(render);
 
     return () => {
+      if (wave2Timer !== null) {
+        window.clearTimeout(wave2Timer);
+      }
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
     };
   }, [outcome, active, reducedMotion]);
 
-  if (!active || reducedMotion) return null;
+  if (!active || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <canvas
       ref={canvasRef}
+      data-testid="projector-confetti-canvas"
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-20 h-screen w-screen"
-    />
+      className="pointer-events-none fixed inset-0 z-[90] h-screen w-screen"
+    />,
+    document.body
   );
 }
 
@@ -213,10 +340,11 @@ export function OutcomeTransitionOverlay({
   const isWiping = phase === "WIPING_COVER" || phase === "WIPING_REVEAL";
   const isSold = data.outcome === "SOLD";
 
-  return (
+  const overlayContent = (
     <div
       aria-live="assertive"
-      className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
+      data-testid="projector-outcome-overlay"
+      className="pointer-events-none fixed inset-0 z-[80] overflow-hidden"
     >
       <style>{`
         @keyframes kpFadeInBackdrop {
@@ -275,13 +403,6 @@ export function OutcomeTransitionOverlay({
         }
       `}</style>
 
-      {/* Real 60fps Canvas Confetti / Ember Particles */}
-      <CelebrationParticleCanvas
-        outcome={data.outcome}
-        active={phase !== "WIPING_REVEAL"}
-        reducedMotion={reducedMotion}
-      />
-
       {/* Celebration Backdrop + Stage */}
       {phase !== "WIPING_REVEAL" && (
         <div
@@ -298,7 +419,6 @@ export function OutcomeTransitionOverlay({
         >
           {isSold ? (
             <>
-              {/* SOLD: Hammer Strike + Impact Ring + SOLD! Stamp */}
               <div className="relative z-10 flex flex-col items-center">
                 {!reducedMotion && (
                   <div className="relative mb-2 flex h-24 w-24 items-center justify-center">
@@ -377,7 +497,6 @@ export function OutcomeTransitionOverlay({
                 </div>
               </div>
 
-              {/* SOLD: Winning Team Logo + Name + Final Sold Price */}
               <div
                 style={
                   reducedMotion
@@ -419,7 +538,6 @@ export function OutcomeTransitionOverlay({
               </div>
             </>
           ) : (
-            /* UNSOLD: Distinct Crimson/Orange Treatment + Shake + Embers */
             <div className="relative z-10 flex flex-col items-center text-center">
               <div
                 style={
@@ -487,7 +605,7 @@ export function OutcomeTransitionOverlay({
                         : "kpWipeRevealFade 570ms cubic-bezier(0.22, 1, 0.36, 1) forwards",
                   }
             }
-            className="absolute inset-0 bg-kp-bg"
+            className="absolute inset-0 z-20 bg-kp-bg"
           >
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(239,68,68,0.10)_0%,rgba(16,185,129,0.06)_38%,transparent_72%)]" />
           </div>
@@ -549,13 +667,26 @@ export function OutcomeTransitionOverlay({
       )}
     </div>
   );
+
+  return (
+    <>
+      {typeof document !== "undefined"
+        ? createPortal(overlayContent, document.body)
+        : overlayContent}
+      <CelebrationParticleCanvas
+        outcome={data.outcome}
+        active={phase !== "WIPING_REVEAL"}
+        reducedMotion={reducedMotion}
+      />
+    </>
+  );
 }
 
 function cnBackdrop(isSold: boolean): string {
   const tint = isSold
     ? "bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.16)_0%,rgba(5,5,5,0.94)_62%)]"
     : "bg-[radial-gradient(circle_at_50%_45%,rgba(239,68,68,0.16)_0%,rgba(249,115,22,0.08)_35%,rgba(5,5,5,0.95)_66%)]";
-  return `absolute inset-0 flex flex-col items-center justify-center px-6 backdrop-blur-md ${tint}`;
+  return `fixed inset-0 flex flex-col items-center justify-center px-6 backdrop-blur-md ${tint}`;
 }
 
 export const SoldTransitionOverlay = OutcomeTransitionOverlay;
