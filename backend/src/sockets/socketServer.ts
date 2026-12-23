@@ -1,7 +1,7 @@
 import http from "node:http";
 import { LeagueRole, UserRole } from "@prisma/client";
 import { Server, Socket } from "socket.io";
-import { getAllowedOrigins } from "../config/env";
+import { corsOriginDelegate } from "../config/env";
 import { prisma } from "../config/prisma";
 import {
   getLiveAuctionState,
@@ -96,7 +96,7 @@ async function resolveAuctionAuthorization(
 export function initSocketServer(httpServer: http.Server): Server {
   const io = new Server(httpServer, {
     cors: {
-      origin: getAllowedOrigins(),
+      origin: corsOriginDelegate,
       credentials: true,
     },
   });

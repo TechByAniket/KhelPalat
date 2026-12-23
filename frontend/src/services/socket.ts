@@ -1,8 +1,26 @@
 import { io, Socket } from "socket.io-client";
 import { getStoredToken } from "./api";
 
-const SOCKET_URL =
-  import.meta.env.VITE_SOCKET_URL?.replace(/\/$/, "") || "http://localhost:4000";
+function resolveSocketUrl(): string {
+  const configured =
+    import.meta.env.VITE_SOCKET_URL?.replace(/\/$/, "") || "http://localhost:4000";
+
+  if (typeof window !== "undefined") {
+    const isRemoteHost =
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1";
+    const pointsToLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(
+      configured
+    );
+    if (isRemoteHost && pointsToLocalhost) {
+      return window.location.origin;
+    }
+  }
+
+  return configured;
+}
+
+const SOCKET_URL = resolveSocketUrl();
 
 let socketInstance: Socket | null = null;
 

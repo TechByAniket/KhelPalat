@@ -1,7 +1,7 @@
 import cors from "cors";
 import express, { Request, Response } from "express";
 import helmet from "helmet";
-import { getAllowedOrigins } from "./config/env";
+import { corsOriginDelegate } from "./config/env";
 import { checkDatabaseConnection } from "./config/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import authRouter from "./modules/auth/auth.routes";
@@ -16,8 +16,10 @@ const app = express();
 app.use(helmet());
 app.use(
   cors({
-    origin: getAllowedOrigins(),
+    origin: corsOriginDelegate,
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 app.use(express.json({ limit: "2mb" }));

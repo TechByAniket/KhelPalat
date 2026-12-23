@@ -21,6 +21,37 @@ export const env = parsed.data;
 
 export function getAllowedOrigins(): string[] {
   return env.FRONTEND_ORIGIN.split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/$/, ""))
     .filter(Boolean);
+}
+
+const DEV_ALLOWED_ORIGIN_PATTERNS = [
+  /^https?:\/\/localhost(:\d+)?$/i,
+  /^https?:\/\/127\.0\.0\.1(:\d+)?$/i,
+  /^https:\/\/[a-z0-9-]+\.ngrok-free\.dev$/i,
+  /^https:\/\/[a-z0-9-]+\.ngrok-free\.app$/i,
+  /^https:\/\/[a-z0-9-]+\.ngrok\.io$/i,
+];
+
+export function isOriginAllowed(origin: string | undefined): boolean {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/$/, "");
+  if (getAllowedOrigins().includes(normalized)) {
+    return true;
+  }
+  if (env.NODE_ENV === "development") {
+    return DEV_ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(normalized));
+  }
+  return false;
+}
+
+export function corsOriginDelegate(
+  origin: string | undefined,
+  callback: (err: Error | null, allow?: boolean) => void
+): void {
+  if (isOriginAllowed(origin)) {
+    callback(null, true);
+    return;
+  }
+  callback(new Error(`Origin ${origin} not allowed by CORS`));
 }

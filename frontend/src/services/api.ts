@@ -1,7 +1,25 @@
 import type { ApiErrorResponse, ApiSuccessResponse } from "@/types";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "http://localhost:4000/api";
+function resolveApiBaseUrl(): string {
+  const configured =
+    import.meta.env.VITE_API_URL?.replace(/\/$/, "") || "http://localhost:4000/api";
+
+  if (typeof window !== "undefined") {
+    const isRemoteHost =
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1";
+    const pointsToLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(
+      configured
+    );
+    if (isRemoteHost && pointsToLocalhost) {
+      return "/api";
+    }
+  }
+
+  return configured;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 const TOKEN_STORAGE_KEY = "kp-auth-token";
 
