@@ -4,6 +4,7 @@ import {
   broadcastAuctionPaused,
   broadcastAuctionResumed,
   broadcastAuctionStarted,
+  broadcastAuctionStateSynced,
   broadcastBidPlaced,
   broadcastLotFinalized,
   broadcastNextLot,
@@ -15,11 +16,14 @@ import {
   finalizeCurrentLot,
   getLiveAuctionState,
   listAuctionBids,
+  overrideCurrentLotBid,
   pauseAuction,
   placeBid,
   reauctionUnsoldPlayers,
+  resetAuction,
   resumeAuction,
   startAuction,
+  undoLastBid,
 } from "./auctionEngine.service";
 import {
   addPlayersToAuction,
@@ -36,9 +40,11 @@ import {
   AddAuctionLotsInput,
   CreateAuctionInput,
   FinalizeLotInput,
+  OverrideBidInput,
   PlaceBidInput,
   ReauctionInput,
   ReorderLotsInput,
+  UndoBidInput,
   UpdateAuctionInput,
 } from "./auctions.validation";
 
@@ -458,6 +464,76 @@ export async function completeAuctionHandler(
     const auctionId = String(req.params.auctionId);
     const state = await completeAuction(leagueId, auctionId);
     broadcastAuctionCompleted(auctionId, state);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function overrideBidHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new AppError("Authentication required", 401, "UNAUTHORIZED");
+    }
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await overrideCurrentLotBid({
+      leagueId,
+      auctionId,
+      userId: req.user.userId,
+      input: req.body as OverrideBidInput,
+    });
+    broadcastAuctionStateSynced(auctionId, state);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function undoBidHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const body = (req.body ?? {}) as UndoBidInput;
+    const state = await undoLastBid({
+      leagueId,
+      auctionId,
+      lotId: body.lotId,
+    });
+    broadcastAuctionStateSynced(auctionId, state);
+    res.status(200).json({
+      success: true,
+      data: state,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resetAuctionHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const state = await resetAuction(leagueId, auctionId);
+    broadcastAuctionStateSynced(auctionId, state);
     res.status(200).json({
       success: true,
       data: state,

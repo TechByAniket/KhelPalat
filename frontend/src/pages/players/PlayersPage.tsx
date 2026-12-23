@@ -126,12 +126,17 @@ export function PlayersPage() {
   const [deletingPlayer, setDeletingPlayer] = useState<Player | null>(null);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [bulkRows, setBulkRows] = useState<BulkPlayerRow[]>([]);
+  const [formLeagueId, setFormLeagueId] = useState<string>("");
+  const [bulkLeagueId, setBulkLeagueId] = useState<string>("");
 
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { activeLeague, activeLeagueId } = useLeague();
+  const { activeLeague, activeLeagueId, leagues, setActiveLeagueId } = useLeague();
 
-  const isAdmin = user?.role === "ADMIN" || activeLeague?.createdBy === user?.id;
+  const isAdmin =
+    user?.role === "ADMIN" ||
+    activeLeague?.createdBy === user?.id ||
+    leagues.some((l) => l.createdBy === user?.id);
 
   const playersQuery = useQuery({
     queryKey: ["players", activeLeagueId],
@@ -210,6 +215,7 @@ export function PlayersPage() {
 
   const openCreateModal = () => {
     setEditingPlayer(null);
+    setFormLeagueId(activeLeagueId ?? leagues[0]?.id ?? "");
     form.reset({
       name: "",
       role: "Batsman",
@@ -228,6 +234,7 @@ export function PlayersPage() {
 
   const openEditModal = (player: Player) => {
     setEditingPlayer(player);
+    setFormLeagueId(player.leagueId || activeLeagueId || leagues[0]?.id || "");
     const stats = player.statistics ?? {};
     form.reset({
       name: player.name,
@@ -247,7 +254,12 @@ export function PlayersPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (values: PlayerFormValues) => {
-      if (!activeLeagueId) return;
+      const targetLeagueId = editingPlayer
+        ? editingPlayer.leagueId || activeLeagueId
+        : formLeagueId || activeLeagueId;
+      if (!targetLeagueId) {
+        throw new Error("Please select a league");
+      }
       const statsEntries = Object.entries({
         matches: values.matches,
         runs: values.runs,
@@ -270,16 +282,33 @@ export function PlayersPage() {
       };
 
       if (editingPlayer) {
-        return api.patch(
-          `/leagues/${activeLeagueId}/players/${editingPlayer.id}`,
-          payload
-        );
+        return {
+          targetLeagueId,
+          result: await api.patch(
+            `/leagues/${targetLeagueId}/players/${editingPlayer.id}`,
+            payload
+          ),
+        };
       }
-      return api.post(`/leagues/${activeLeagueId}/players`, payload);
+      return {
+        targetLeagueId,
+        result: await api.post(`/leagues/${targetLeagueId}/players`, payload),
+      };
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["players", activeLeagueId] });
-      toast.success(editingPlayer ? "Player updated" : "Player registered");
+    onSuccess: async ({ targetLeagueId }) => {
+      if (targetLeagueId && targetLeagueId !== activeLeagueId) {
+        setActiveLeagueId(targetLeagueId);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["players", targetLeagueId] }),
+        queryClient.invalidateQueries({ queryKey: ["leagues"] }),
+      ]);
+      const targetLeague = leagues.find((l) => l.id === targetLeagueId);
+      toast.success(
+        editingPlayer
+          ? "Player updated"
+          : `Player registered in ${targetLeague?.name ?? "league"}`
+      );
       setFormModalOpen(false);
     },
     onError: (err) => {
@@ -301,11 +330,28 @@ export function PlayersPage() {
   });
 
   const bulkMutation = useMutation({
-    mutationFn: (rows: BulkPlayerRow[]) =>
-      api.post(`/leagues/${activeLeagueId}/players/bulk`, { players: rows }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["players", activeLeagueId] });
-      toast.success(`Imported ${bulkRows.length} players`);
+    mutationFn: async (rows: BulkPlayerRow[]) => {
+      const targetLeagueId = bulkLeagueId || activeLeagueId;
+      if (!targetLeagueId) {
+        throw new Error("Please select a league");
+      }
+      const res = await api.post(`/leagues/${targetLeagueId}/players/bulk`, {
+        players: rows,
+      });
+      return { targetLeagueId, res };
+    },
+    onSuccess: async ({ targetLeagueId }) => {
+      if (targetLeagueId && targetLeagueId !== activeLeagueId) {
+        setActiveLeagueId(targetLeagueId);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["players", targetLeagueId] }),
+        queryClient.invalidateQueries({ queryKey: ["leagues"] }),
+      ]);
+      const targetLeague = leagues.find((l) => l.id === targetLeagueId);
+      toast.success(
+        `Imported ${bulkRows.length} players into ${targetLeague?.name ?? "league"}`
+      );
       setBulkRows([]);
       setBulkModalOpen(false);
     },
@@ -378,9 +424,28 @@ export function PlayersPage() {
           : "Select a league to manage players"
       }
       actions={
-        isAdmin && activeLeagueId ? (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setBulkModalOpen(true)}>
+        isAdmin && leagues.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Active league filter"
+              value={activeLeagueId ?? ""}
+              onChange={(e) => setActiveLeagueId(e.target.value || null)}
+              className="h-9 rounded-lg border border-kp-border bg-kp-surface-muted px-3 text-xs font-medium text-kp-text"
+            >
+              {leagues.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                  {l.season ? ` (${l.season})` : ""}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setBulkLeagueId(activeLeagueId ?? leagues[0]?.id ?? "");
+                setBulkModalOpen(true);
+              }}
+            >
               <Upload className="h-4 w-4" />
               <span className="hidden sm:inline">Bulk Import</span>
             </Button>
@@ -640,6 +705,43 @@ export function PlayersPage() {
           className="space-y-4"
           noValidate
         >
+          {!editingPlayer ? (
+            <div>
+              <label
+                htmlFor="player-league-select"
+                className="mb-1.5 block text-xs font-medium text-kp-text-secondary"
+              >
+                League (player belongs to this league)
+              </label>
+              <select
+                id="player-league-select"
+                value={formLeagueId}
+                onChange={(e) => setFormLeagueId(e.target.value)}
+                required
+                className="h-10 w-full rounded-lg border border-kp-border-strong bg-kp-surface-muted px-3 text-[13px] font-medium text-kp-text"
+              >
+                <option value="" disabled>
+                  Select a league
+                </option>
+                {leagues.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                    {l.season ? ` · ${l.season}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-kp-border bg-kp-surface-muted px-3 py-2 text-xs text-kp-text-secondary">
+              League:{" "}
+              <span className="font-semibold text-kp-text">
+                {leagues.find((l) => l.id === formLeagueId)?.name ??
+                  activeLeague?.name ??
+                  "Selected League"}
+              </span>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
               label="Player name"
@@ -807,6 +909,28 @@ export function PlayersPage() {
         maxWidthClass="max-w-xl"
       >
         <div className="space-y-4">
+          <div>
+            <label
+              htmlFor="bulk-player-league-select"
+              className="mb-1.5 block text-xs font-medium text-kp-text-secondary"
+            >
+              Target League (imported players belong to this league)
+            </label>
+            <select
+              id="bulk-player-league-select"
+              value={bulkLeagueId}
+              onChange={(e) => setBulkLeagueId(e.target.value)}
+              className="h-10 w-full rounded-lg border border-kp-border-strong bg-kp-surface-muted px-3 text-[13px] font-medium text-kp-text"
+            >
+              {leagues.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                  {l.season ? ` · ${l.season}` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kp-border bg-kp-surface-muted p-3">
             <input
               type="file"

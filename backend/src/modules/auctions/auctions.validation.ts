@@ -94,6 +94,29 @@ export const reauctionSchema = z.object({
   playerIds: z.array(z.string().uuid("Invalid player ID")).min(1).max(500).optional(),
 });
 
+export const overrideBidSchema = z
+  .object({
+    lotId: z.string().uuid("Invalid lot ID").optional(),
+    teamId: z.string().uuid("Invalid team ID").nullable(),
+    amount: z.coerce
+      .number()
+      .int("Bid amount must be a whole number")
+      .nonnegative("Bid amount must be 0 or greater"),
+  })
+  .refine(
+    (d) =>
+      (d.teamId === null && d.amount === 0) ||
+      (d.teamId !== null && d.amount > 0),
+    {
+      message: "Provide a team and positive amount, or clear team with amount 0",
+      path: ["amount"],
+    }
+  );
+
+export const undoBidSchema = z.object({
+  lotId: z.string().uuid("Invalid lot ID").optional(),
+});
+
 export type CreateAuctionInput = z.infer<typeof createAuctionSchema>;
 export type UpdateAuctionInput = z.infer<typeof updateAuctionSchema>;
 export type AddAuctionLotsInput = z.infer<typeof addAuctionLotsSchema>;
@@ -101,3 +124,5 @@ export type ReorderLotsInput = z.infer<typeof reorderLotsSchema>;
 export type PlaceBidInput = z.infer<typeof placeBidSchema>;
 export type FinalizeLotInput = z.infer<typeof finalizeLotSchema>;
 export type ReauctionInput = z.infer<typeof reauctionSchema>;
+export type OverrideBidInput = z.infer<typeof overrideBidSchema>;
+export type UndoBidInput = z.infer<typeof undoBidSchema>;

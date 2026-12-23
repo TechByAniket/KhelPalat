@@ -18,13 +18,16 @@ import {
   listLeagueAuctionsHandler,
   markLotSoldHandler,
   markLotUnsoldHandler,
+  overrideBidHandler,
   pauseAuctionHandler,
   placeBidHandler,
   reauctionUnsoldHandler,
   removeAuctionLotHandler,
   reorderAuctionLotsHandler,
+  resetAuctionHandler,
   resumeAuctionHandler,
   startAuctionHandler,
+  undoBidHandler,
   updateAuctionConfigHandler,
 } from "./auctions.controller";
 import {
@@ -33,9 +36,11 @@ import {
   finalizeLotSchema,
   leagueAuctionLotParamsSchema,
   leagueAuctionParamsSchema,
+  overrideBidSchema,
   placeBidSchema,
   reauctionSchema,
   reorderLotsSchema,
+  undoBidSchema,
   updateAuctionSchema,
 } from "./auctions.validation";
 
@@ -226,6 +231,29 @@ auctionsRouter.post(
   validateParams(leagueAuctionParamsSchema),
   requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
   completeAuctionHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/override-bid",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  validateBody(overrideBidSchema),
+  overrideBidHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/undo-bid",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  validateBody(undoBidSchema),
+  undoBidHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/reset",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN, LeagueRole.AUCTIONEER]),
+  resetAuctionHandler
 );
 
 export default auctionsRouter;

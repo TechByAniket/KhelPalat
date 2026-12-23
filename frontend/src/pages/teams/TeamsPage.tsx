@@ -42,10 +42,11 @@ export function TeamsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [deletingTeam, setDeletingTeam] = useState<Team | null>(null);
+  const [formLeagueId, setFormLeagueId] = useState<string>("");
 
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { activeLeague, activeLeagueId } = useLeague();
+  const { activeLeague, activeLeagueId, leagues, setActiveLeagueId } = useLeague();
 
   const teamsQuery = useQuery({
     queryKey: ["teams", activeLeagueId],
@@ -54,7 +55,10 @@ export function TeamsPage() {
   });
 
   const teams = useMemo(() => teamsQuery.data?.teams ?? [], [teamsQuery.data]);
-  const isAdmin = user?.role === "ADMIN" || activeLeague?.createdBy === user?.id;
+  const isAdmin =
+    user?.role === "ADMIN" ||
+    activeLeague?.createdBy === user?.id ||
+    leagues.some((l) => l.createdBy === user?.id);
 
   const filteredTeams = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,6 +83,7 @@ export function TeamsPage() {
 
   const openCreateModal = () => {
     setEditingTeam(null);
+    setFormLeagueId(activeLeagueId ?? leagues[0]?.id ?? "");
     form.reset({
       name: "",
       shortName: "",
@@ -90,6 +95,7 @@ export function TeamsPage() {
 
   const openEditModal = (team: Team) => {
     setEditingTeam(team);
+    setFormLeagueId(team.leagueId || activeLeagueId || leagues[0]?.id || "");
     form.reset({
       name: team.name,
       shortName: team.shortName ?? "",
@@ -101,24 +107,46 @@ export function TeamsPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (values: TeamFormValues) => {
-      if (!activeLeagueId) return;
-      if (editingTeam) {
-        return api.patch(`/leagues/${activeLeagueId}/teams/${editingTeam.id}`, {
-          name: values.name,
-          shortName: values.shortName || null,
-          initialPurse: values.initialPurse,
-        });
+      const targetLeagueId = editingTeam
+        ? editingTeam.leagueId || activeLeagueId
+        : formLeagueId || activeLeagueId;
+      if (!targetLeagueId) {
+        throw new Error("Please select a league");
       }
-      return api.post(`/leagues/${activeLeagueId}/teams`, {
-        name: values.name,
-        shortName: values.shortName || undefined,
-        ownerEmail: values.ownerEmail || undefined,
-        initialPurse: values.initialPurse,
-      });
+      if (editingTeam) {
+        return {
+          targetLeagueId,
+          result: await api.patch(`/leagues/${targetLeagueId}/teams/${editingTeam.id}`, {
+            name: values.name,
+            shortName: values.shortName || null,
+            initialPurse: values.initialPurse,
+          }),
+        };
+      }
+      return {
+        targetLeagueId,
+        result: await api.post(`/leagues/${targetLeagueId}/teams`, {
+          name: values.name,
+          shortName: values.shortName || undefined,
+          ownerEmail: values.ownerEmail || undefined,
+          initialPurse: values.initialPurse,
+        }),
+      };
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["teams", activeLeagueId] });
-      toast.success(editingTeam ? "Team updated" : "Team created");
+    onSuccess: async ({ targetLeagueId }) => {
+      if (targetLeagueId && targetLeagueId !== activeLeagueId) {
+        setActiveLeagueId(targetLeagueId);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["teams", targetLeagueId] }),
+        queryClient.invalidateQueries({ queryKey: ["leagues"] }),
+      ]);
+      const targetLeague = leagues.find((l) => l.id === targetLeagueId);
+      toast.success(
+        editingTeam
+          ? "Team updated"
+          : `Team created in ${targetLeague?.name ?? "league"}`
+      );
       setModalOpen(false);
     },
     onError: (err) => {
@@ -148,11 +176,26 @@ export function TeamsPage() {
           : "Select a league to manage teams"
       }
       actions={
-        isAdmin && activeLeagueId ? (
-          <Button onClick={openCreateModal}>
-            <Plus className="h-4 w-4" />
-            Create Team
-          </Button>
+        isAdmin && leagues.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Active league filter"
+              value={activeLeagueId ?? ""}
+              onChange={(e) => setActiveLeagueId(e.target.value || null)}
+              className="h-9 rounded-lg border border-kp-border bg-kp-surface-muted px-3 text-xs font-medium text-kp-text"
+            >
+              {leagues.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                  {l.season ? ` (${l.season})` : ""}
+                </option>
+              ))}
+            </select>
+            <Button onClick={openCreateModal}>
+              <Plus className="h-4 w-4" />
+              Create Team
+            </Button>
+          </div>
         ) : undefined
       }
     >
@@ -320,6 +363,43 @@ export function TeamsPage() {
           className="space-y-4"
           noValidate
         >
+          {!editingTeam ? (
+            <div>
+              <label
+                htmlFor="team-league-select"
+                className="mb-1.5 block text-xs font-medium text-kp-text-secondary"
+              >
+                League (team belongs to this league)
+              </label>
+              <select
+                id="team-league-select"
+                value={formLeagueId}
+                onChange={(e) => setFormLeagueId(e.target.value)}
+                required
+                className="h-10 w-full rounded-lg border border-kp-border-strong bg-kp-surface-muted px-3 text-[13px] font-medium text-kp-text"
+              >
+                <option value="" disabled>
+                  Select a league
+                </option>
+                {leagues.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                    {l.season ? ` · ${l.season}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-kp-border bg-kp-surface-muted px-3 py-2 text-xs text-kp-text-secondary">
+              League:{" "}
+              <span className="font-semibold text-kp-text">
+                {leagues.find((l) => l.id === formLeagueId)?.name ??
+                  activeLeague?.name ??
+                  "Selected League"}
+              </span>
+            </div>
+          )}
+
           <Input
             label="Team name"
             placeholder="e.g., Royal Strikers"

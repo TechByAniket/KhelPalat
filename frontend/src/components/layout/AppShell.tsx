@@ -44,14 +44,14 @@ const navItems: NavItem[] = [
     roles: ["ADMIN", "AUCTIONEER", "TEAM_OWNER", "VIEWER"],
   },
   {
-    label: "Teams",
-    to: "/teams",
-    icon: <Shield className="h-4 w-4" />,
-  },
-  {
     label: "Players",
     to: "/players",
     icon: <Users className="h-4 w-4" />,
+  },
+  {
+    label: "Teams",
+    to: "/teams",
+    icon: <Shield className="h-4 w-4" />,
   },
   {
     label: "Auctions",

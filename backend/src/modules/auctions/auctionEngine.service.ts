@@ -11,7 +11,7 @@ import {
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
-import { PlaceBidInput } from "./auctions.validation";
+import { OverrideBidInput, PlaceBidInput } from "./auctions.validation";
 import {
   clearAuctionTimer,
   registerTimerExpirationHandler,
@@ -1225,6 +1225,335 @@ export async function reauctionUnsoldPlayers(
     lots: createdLots,
     ...state,
   });
+}
+
+export async function overrideCurrentLotBid(params: {
+  leagueId: string;
+  auctionId: string;
+  userId: string;
+  input: OverrideBidInput;
+}) {
+  const { leagueId, auctionId, userId, input } = params;
+
+  const overrideResult = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+    `;
+
+    const auction = await tx.auction.findFirst({
+      where: { id: auctionId, leagueId },
+    });
+
+    if (!auction) {
+      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+    }
+
+    if (
+      auction.status !== AuctionStatus.LIVE &&
+      auction.status !== AuctionStatus.PAUSED
+    ) {
+      throw new AppError(
+        "Current lot bids can only be adjusted while the auction is LIVE or PAUSED",
+        400,
+        "AUCTION_NOT_ACTIVE"
+      );
+    }
+
+    if (!auction.currentLotId) {
+      throw new AppError("No active player lot to adjust", 400, "NO_ACTIVE_LOT");
+    }
+
+    if (input.lotId && input.lotId !== auction.currentLotId) {
+      throw new AppError("Active player lot has changed", 409, "STALE_LOT");
+    }
+
+    await tx.$queryRaw`
+      SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
+    `;
+
+    const lot = await tx.auctionLot.findUnique({
+      where: { id: auction.currentLotId },
+    });
+
+    if (!lot || lot.status !== LotStatus.ACTIVE) {
+      throw new AppError("Active lot is not open for bidding", 400, "LOT_NOT_ACTIVE");
+    }
+
+    let nextDeadlineAt = lot.deadlineAt;
+    if (
+      auction.status === AuctionStatus.LIVE &&
+      auction.extensionSeconds > 0 &&
+      lot.deadlineAt
+    ) {
+      const remainingMs = lot.deadlineAt.getTime() - Date.now();
+      const extensionMs = auction.extensionSeconds * 1000;
+      if (remainingMs < extensionMs) {
+        nextDeadlineAt = new Date(Date.now() + extensionMs);
+      }
+    }
+
+    if (input.teamId === null) {
+      await tx.bid.deleteMany({
+        where: { auctionLotId: lot.id },
+      });
+
+      await tx.auctionLot.update({
+        where: { id: lot.id },
+        data: {
+          currentBid: 0n,
+          highestBidTeamId: null,
+          deadlineAt: nextDeadlineAt,
+        },
+      });
+    } else {
+      await tx.$queryRaw`
+        SELECT id FROM teams WHERE id = ${input.teamId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      `;
+
+      const team = await tx.team.findFirst({
+        where: { id: input.teamId, leagueId },
+      });
+
+      if (!team) {
+        throw new AppError("Team not found in this league", 404, "TEAM_NOT_FOUND");
+      }
+
+      const overrideAmount = BigInt(input.amount);
+      if (overrideAmount > team.remainingPurse) {
+        throw new AppError(
+          "Manual bid exceeds the selected team's remaining purse",
+          400,
+          "INSUFFICIENT_PURSE"
+        );
+      }
+
+      if (auction.maxSquadSize !== null) {
+        const currentSquadSize = await tx.player.count({
+          where: { soldToTeamId: team.id },
+        });
+        if (currentSquadSize >= auction.maxSquadSize) {
+          throw new AppError(
+            "Selected team has reached the maximum squad size",
+            400,
+            "MAX_SQUAD_SIZE_REACHED"
+          );
+        }
+      }
+
+      await tx.bid.create({
+        data: {
+          auctionLotId: lot.id,
+          teamId: team.id,
+          amount: overrideAmount,
+          placedBy: userId,
+        },
+      });
+
+      await tx.auctionLot.update({
+        where: { id: lot.id },
+        data: {
+          currentBid: overrideAmount,
+          highestBidTeamId: team.id,
+          deadlineAt: nextDeadlineAt,
+        },
+      });
+    }
+
+    return {
+      lotId: lot.id,
+      deadlineAt: nextDeadlineAt,
+      isLive: auction.status === AuctionStatus.LIVE,
+    };
+  });
+
+  if (overrideResult.isLive && overrideResult.deadlineAt) {
+    scheduleLotTimer(auctionId, overrideResult.lotId, overrideResult.deadlineAt);
+  }
+
+  return getLiveAuctionState(leagueId, auctionId);
+}
+
+export async function undoLastBid(params: {
+  leagueId: string;
+  auctionId: string;
+  lotId?: string;
+}) {
+  const { leagueId, auctionId, lotId } = params;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+    `;
+
+    const auction = await tx.auction.findFirst({
+      where: { id: auctionId, leagueId },
+    });
+
+    if (!auction) {
+      throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+    }
+
+    if (
+      auction.status !== AuctionStatus.LIVE &&
+      auction.status !== AuctionStatus.PAUSED
+    ) {
+      throw new AppError(
+        "Bids can only be undone while the auction is LIVE or PAUSED",
+        400,
+        "AUCTION_NOT_ACTIVE"
+      );
+    }
+
+    if (!auction.currentLotId) {
+      throw new AppError("No active player lot", 400, "NO_ACTIVE_LOT");
+    }
+
+    if (lotId && lotId !== auction.currentLotId) {
+      throw new AppError("Active player lot has changed", 409, "STALE_LOT");
+    }
+
+    await tx.$queryRaw`
+      SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
+    `;
+
+    const lot = await tx.auctionLot.findUnique({
+      where: { id: auction.currentLotId },
+    });
+
+    if (!lot || lot.status !== LotStatus.ACTIVE) {
+      throw new AppError("Active lot is not open for bidding", 400, "LOT_NOT_ACTIVE");
+    }
+
+    const latestBid = await tx.bid.findFirst({
+      where: { auctionLotId: lot.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+
+    if (!latestBid && lot.currentBid === 0n && !lot.highestBidTeamId) {
+      throw new AppError(
+        "No bids to undo on the current lot",
+        400,
+        "NO_BIDS_TO_UNDO"
+      );
+    }
+
+    if (latestBid) {
+      await tx.bid.delete({
+        where: { id: latestBid.id },
+      });
+    }
+
+    const previousBid = await tx.bid.findFirst({
+      where: { auctionLotId: lot.id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+
+    await tx.auctionLot.update({
+      where: { id: lot.id },
+      data: {
+        currentBid: previousBid?.amount ?? 0n,
+        highestBidTeamId: previousBid?.teamId ?? null,
+      },
+    });
+  });
+
+  return getLiveAuctionState(leagueId, auctionId);
+}
+
+export async function resetAuction(leagueId: string, auctionId: string) {
+  clearAuctionTimer(auctionId);
+
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      `;
+
+      const auction = await tx.auction.findFirst({
+        where: { id: auctionId, leagueId },
+      });
+
+      if (!auction) {
+        throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+      }
+
+      await tx.$queryRaw`
+        SELECT id FROM teams WHERE league_id = ${leagueId}::uuid FOR UPDATE
+      `;
+
+      const lots = await tx.auctionLot.findMany({
+        where: { auctionId },
+        select: { id: true, playerId: true },
+      });
+
+      const lotIds = lots.map((l) => l.id);
+      const playerIds = lots.map((l) => l.playerId);
+
+      if (lotIds.length > 0) {
+        await tx.bid.deleteMany({
+          where: { auctionLotId: { in: lotIds } },
+        });
+
+        await tx.teamTransaction.deleteMany({
+          where: { auctionLotId: { in: lotIds } },
+        });
+
+        await tx.auctionLot.updateMany({
+          where: { auctionId },
+          data: {
+            status: LotStatus.PENDING,
+            currentBid: 0n,
+            highestBidTeamId: null,
+            winningTeamId: null,
+            finalPrice: null,
+            deadlineAt: null,
+            pausedRemainingMs: null,
+          },
+        });
+      }
+
+      if (playerIds.length > 0) {
+        await tx.player.updateMany({
+          where: { id: { in: playerIds } },
+          data: {
+            status: PlayerStatus.AVAILABLE,
+            soldPrice: null,
+            soldToTeamId: null,
+          },
+        });
+      }
+
+      await tx.auction.update({
+        where: { id: auction.id },
+        data: {
+          status: AuctionStatus.DRAFT,
+          currentLotId: null,
+          startedAt: null,
+          endedAt: null,
+        },
+      });
+
+      // Reset team purses accurately (initialPurse minus any remaining purchases outside this auction)
+      await tx.$executeRaw`
+        UPDATE teams t
+        SET remaining_purse = GREATEST(
+          0,
+          t.initial_purse - COALESCE((
+            SELECT SUM(tt.amount)
+            FROM team_transactions tt
+            WHERE tt.team_id = t.id
+              AND tt.transaction_type = 'PLAYER_PURCHASE'
+          ), 0)
+        ),
+        updated_at = (NOW() AT TIME ZONE 'UTC')
+        WHERE t.league_id = ${leagueId}::uuid
+      `;
+    },
+    { timeout: 15000 }
+  );
+
+  clearAuctionTimer(auctionId);
+  return getLiveAuctionState(leagueId, auctionId);
 }
 
 export async function completeAuction(leagueId: string, auctionId: string) {

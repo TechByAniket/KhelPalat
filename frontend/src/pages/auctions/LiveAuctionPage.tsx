@@ -8,8 +8,10 @@ import {
   Monitor,
   Pause,
   Play,
+  RotateCcw,
   SkipForward,
   Trophy,
+  Undo2,
   Users,
   XCircle,
 } from "lucide-react";
@@ -69,8 +71,11 @@ export function LiveAuctionPage() {
 
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
   const [customBid, setCustomBid] = useState<string>("");
+  const [overrideTeamId, setOverrideTeamId] = useState<string>("");
+  const [overrideAmount, setOverrideAmount] = useState<string>("");
   const [biddingTeamId, setBiddingTeamId] = useState<string | null>(null);
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const auction = liveState?.auction;
   const teams = useMemo(() => liveState?.teams ?? [], [liveState?.teams]);
@@ -111,6 +116,14 @@ export function LiveAuctionPage() {
       setCustomBid(String(nextMinimumBid));
     }
   }, [nextMinimumBid]);
+
+  useEffect(() => {
+    if (!currentLot) return;
+    setOverrideTeamId(currentLot.highestBidTeamId ?? "");
+    setOverrideAmount(
+      currentLot.currentBid > 0 ? String(currentLot.currentBid) : ""
+    );
+  }, [currentLot?.id, currentLot?.currentBid, currentLot?.highestBidTeamId]);
 
   const selectedAuctioneerTeam = useMemo(
     () => teams.find((t) => t.id === selectedTeamId) ?? null,
@@ -278,6 +291,17 @@ export function LiveAuctionPage() {
                   >
                     <SkipForward className="h-3.5 w-3.5" />
                     Next Lot
+                  </Button>
+                )}
+                {auction.status !== "DRAFT" && (
+                  <Button
+                    size="sm"
+                    variant={auction.status === "PAUSED" ? "secondary" : "outline"}
+                    disabled={isMutating}
+                    onClick={() => setConfirmResetOpen(true)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset Auction
                   </Button>
                 )}
                 {auction.status !== "COMPLETED" && (
@@ -685,43 +709,137 @@ export function LiveAuctionPage() {
                     </Card>
                   )}
 
-                  {/* Admin / Auctioneer Finalization Actions (Both Modes) */}
+                  {/* Admin / Auctioneer Finalization + Manual Correction Controls */}
                   {canControlAuction && currentLot.status === "ACTIVE" && (
-                    <div className="flex flex-wrap items-center justify-end gap-3 rounded-xl border border-kp-border bg-kp-surface px-4 py-3">
-                      <span className="mr-auto text-xs text-kp-text-secondary">
-                        Manual hammer controls (auto-finalizes when timer hits 0s)
-                      </span>
-                      <Button
-                        variant="destructive"
-                        size="md"
-                        disabled={isMutating}
-                        onClick={() =>
-                          void runLifecycleAction("unsold", {
-                            lotId: currentLot.id,
-                            autoAdvance: true,
-                          })
-                        }
-                      >
-                        <XCircle className="h-4 w-4" />
-                        Mark UNSOLD
-                      </Button>
-                      <Button
-                        variant="success"
-                        size="md"
-                        disabled={!currentLot.highestBidTeamId || isMutating}
-                        loading={isMutating && biddingTeamId === null}
-                        onClick={() =>
-                          void runLifecycleAction("sold", {
-                            lotId: currentLot.id,
-                            autoAdvance: true,
-                          })
-                        }
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        {currentLot.highestBidTeam
-                          ? `SOLD to ${currentLot.highestBidTeam.shortName || currentLot.highestBidTeam.name} (${formatCompactCurrency(currentLot.currentBid)})`
-                          : "SOLD"}
-                      </Button>
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-kp-border bg-kp-surface px-4 py-3">
+                        <span className="mr-auto text-xs text-kp-text-secondary">
+                          Hammer & quick corrections
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="md"
+                          disabled={
+                            isMutating ||
+                            (!currentLot.highestBidTeamId && currentLot.currentBid === 0)
+                          }
+                          onClick={() =>
+                            void runLifecycleAction("undo-bid", {
+                              lotId: currentLot.id,
+                            })
+                          }
+                        >
+                          <Undo2 className="h-4 w-4" />
+                          Undo Last Bid
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="md"
+                          disabled={isMutating}
+                          onClick={() =>
+                            void runLifecycleAction("unsold", {
+                              lotId: currentLot.id,
+                              autoAdvance: true,
+                            })
+                          }
+                        >
+                          <XCircle className="h-4 w-4" />
+                          Mark UNSOLD
+                        </Button>
+                        <Button
+                          variant="success"
+                          size="md"
+                          disabled={!currentLot.highestBidTeamId || isMutating}
+                          loading={isMutating && biddingTeamId === null}
+                          onClick={() =>
+                            void runLifecycleAction("sold", {
+                              lotId: currentLot.id,
+                              autoAdvance: true,
+                            })
+                          }
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          {currentLot.highestBidTeam
+                            ? `SOLD to ${currentLot.highestBidTeam.shortName || currentLot.highestBidTeam.name} (${formatCompactCurrency(currentLot.currentBid)})`
+                            : "SOLD"}
+                        </Button>
+                      </div>
+
+                      {/* Manual Team & Price Correction (Works in LIVE or PAUSED, any mode) */}
+                      <div className="flex flex-col gap-3 rounded-xl border border-kp-border bg-kp-surface px-4 py-3.5 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="flex flex-wrap items-end gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="manual-override-team"
+                              className="mb-1 block text-[11px] font-medium text-kp-text-muted"
+                            >
+                              Manual Team Correction
+                            </label>
+                            <select
+                              id="manual-override-team"
+                              value={overrideTeamId}
+                              onChange={(e) => {
+                                const nextTeam = e.target.value;
+                                setOverrideTeamId(nextTeam);
+                                if (!nextTeam) {
+                                  setOverrideAmount("0");
+                                } else if (!overrideAmount || Number(overrideAmount) <= 0) {
+                                  setOverrideAmount(
+                                    String(currentLot.currentBid || currentLot.basePrice)
+                                  );
+                                }
+                              }}
+                              className="h-9 rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-medium text-kp-text"
+                            >
+                              <option value="">No leading team (Reset to ₹0)</option>
+                              {teams.map((t) => (
+                                <option key={t.id} value={t.id}>
+                                  {t.name} ({formatCompactCurrency(t.remainingPurse)})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="manual-override-amount"
+                              className="mb-1 block text-[11px] font-medium text-kp-text-muted"
+                            >
+                              Exact Price (₹)
+                            </label>
+                            <input
+                              id="manual-override-amount"
+                              type="number"
+                              min={0}
+                              disabled={!overrideTeamId}
+                              value={overrideTeamId ? overrideAmount : "0"}
+                              onChange={(e) => setOverrideAmount(e.target.value)}
+                              className="h-9 w-36 rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-semibold text-kp-text tabular-nums disabled:opacity-50"
+                            />
+                          </div>
+                        </div>
+
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={
+                            isMutating ||
+                            (Boolean(overrideTeamId) &&
+                              (!Number.isFinite(Number(overrideAmount)) ||
+                                Number(overrideAmount) <= 0))
+                          }
+                          loading={isMutating}
+                          onClick={() =>
+                            void runLifecycleAction("override-bid", {
+                              lotId: currentLot.id,
+                              teamId: overrideTeamId || null,
+                              amount: overrideTeamId ? Math.round(Number(overrideAmount)) : 0,
+                            })
+                          }
+                        >
+                          <Gavel className="h-3.5 w-3.5" />
+                          {overrideTeamId ? "Apply Manual Bid" : "Clear Current Bid"}
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </>
@@ -886,6 +1004,43 @@ export function LiveAuctionPage() {
               </div>
             </div>
           )}
+
+          {/* Confirm Reset Auction Dialog */}
+          <Dialog
+            open={confirmResetOpen}
+            onClose={() => setConfirmResetOpen(false)}
+            title="Reset entire auction?"
+            description="All progress in this auction will be reverted back to the starting state."
+          >
+            <div className="space-y-4">
+              <div className="rounded-xl border border-kp-amber/35 bg-kp-amber-bg p-3.5 text-xs text-kp-amber">
+                Resetting this auction will:
+                <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                  <li>Delete all placed bids and purchase records for this auction</li>
+                  <li>Mark all sold & unsold players as AVAILABLE again</li>
+                  <li>Empty team acquisitions from this auction and restore team purses</li>
+                  <li>Return the auction back to DRAFT so you can start fresh</li>
+                </ul>
+              </div>
+
+              <div className="flex justify-end gap-2.5">
+                <Button variant="outline" onClick={() => setConfirmResetOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  loading={isMutating}
+                  onClick={async () => {
+                    await runLifecycleAction("reset");
+                    setConfirmResetOpen(false);
+                  }}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Confirm Reset Auction
+                </Button>
+              </div>
+            </div>
+          </Dialog>
 
           {/* Confirm End Auction Dialog */}
           <Dialog

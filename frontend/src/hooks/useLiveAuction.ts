@@ -368,7 +368,17 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
 
   const runLifecycleAction = useCallback(
     async (
-      endpoint: "start" | "pause" | "resume" | "next-lot" | "sold" | "unsold" | "complete",
+      endpoint:
+        | "start"
+        | "pause"
+        | "resume"
+        | "next-lot"
+        | "sold"
+        | "unsold"
+        | "complete"
+        | "override-bid"
+        | "undo-bid"
+        | "reset",
       body?: unknown
     ) => {
       if (!effectiveLeagueId) return;
@@ -381,9 +391,31 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         if (nextState?.auction) {
           applyServerState(nextState);
         }
-        await queryClient.invalidateQueries({
-          queryKey: ["auctions", effectiveLeagueId],
-        });
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ["auctions", effectiveLeagueId],
+          }),
+          ...(endpoint === "reset" ||
+          endpoint === "sold" ||
+          endpoint === "unsold" ||
+          endpoint === "complete"
+            ? [
+                queryClient.invalidateQueries({
+                  queryKey: ["teams", effectiveLeagueId],
+                }),
+                queryClient.invalidateQueries({
+                  queryKey: ["players", effectiveLeagueId],
+                }),
+              ]
+            : []),
+        ]);
+        if (endpoint === "override-bid") {
+          toast.success("Manual bid correction applied");
+        } else if (endpoint === "undo-bid") {
+          toast.success("Last bid reverted");
+        } else if (endpoint === "reset") {
+          toast.success("Auction reset: players are available and team purses restored");
+        }
       } catch (err) {
         toast.error(
           err instanceof ApiError ? err.message : "Action could not be completed"

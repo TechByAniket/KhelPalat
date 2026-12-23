@@ -146,3 +146,19 @@ export function broadcastAuctionCompleted(auctionId: string, state: LiveState): 
   });
   emitToAuctionRoom(auctionId, "auction:state", state);
 }
+
+export function broadcastAuctionStateSynced(
+  auctionId: string,
+  state: LiveState
+): void {
+  if (state.auction.currentLot) {
+    emitToAuctionRoom(auctionId, "auction:timer_updated", {
+      auctionId,
+      lotId: state.auction.currentLot.id,
+      deadlineAt: state.auction.currentLot.deadlineAt,
+      pausedRemainingMs: state.auction.currentLot.pausedRemainingMs ?? null,
+      serverTime: state.serverTime,
+    });
+  }
+  emitToAuctionRoom(auctionId, "auction:state", state);
+}
