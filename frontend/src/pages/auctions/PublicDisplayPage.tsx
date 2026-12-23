@@ -9,8 +9,6 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { Badge } from "@/components/ui/Badge";
-import { BrandLogo } from "@/components/ui/BrandLogo";
-import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusIndicator } from "@/components/ui/StatusIndicator";
@@ -93,89 +91,90 @@ export function PublicDisplayPage() {
       {/* Subtle Obsidian Radial Spotlight */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_52%,rgba(16,185,129,0.065)_0%,rgba(255,255,255,0.015)_38%,transparent_72%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_54%,rgba(16,185,129,0.065)_0%,rgba(255,255,255,0.015)_38%,transparent_72%)]"
       />
 
-      {/* 1. Top Header – League Identity */}
-      <header className="kp-glass-strong relative z-20 flex h-20 items-center justify-between border-b px-6 lg:px-12">
-        <div className="flex min-w-0 items-center gap-4">
-          {activeLeague ? (
-            <>
+      {/* Minimal Floating Broadcast Status (top-right corner, no navbar) */}
+      <div className="fixed right-5 top-4 z-30 flex items-center gap-2.5 sm:right-8 sm:top-6">
+        {auction && currentLot && !isUnlimitedTime && (
+          <div
+            className={cn(
+              "hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums backdrop-blur-md sm:inline-flex",
+              timerTone
+            )}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>
+              {auction.status === "PAUSED"
+                ? `Paused · ${remainingSeconds}s`
+                : `${remainingSeconds}s`}
+            </span>
+          </div>
+        )}
+
+        {auction && (
+          <Badge
+            variant={
+              auction.status === "LIVE"
+                ? "live"
+                : auction.status === "PAUSED"
+                ? "paused"
+                : auction.status === "COMPLETED"
+                ? "completed"
+                : "upcoming"
+            }
+            dot={auction.status === "LIVE"}
+          >
+            {auction.status}
+          </Badge>
+        )}
+
+        <StatusIndicator status={connectionStatus} />
+
+        <Link
+          to={auction ? `/auctions/${auction.id}/live` : "/auctions"}
+          aria-label="Exit projector display"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-kp-border bg-kp-surface/70 text-kp-text-muted opacity-60 backdrop-blur-md transition-all hover:border-kp-border-hover hover:text-kp-text hover:opacity-100"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+
+      {/* Main Full-Screen Projector Composition */}
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-10 sm:px-10 lg:px-14">
+        {/* League Identity Lockup integrated naturally above central spotlight */}
+        {activeLeague && (
+          <div className="mb-7 flex flex-col items-center justify-center gap-2.5 text-center sm:mb-9">
+            <div className="inline-flex items-center gap-3.5">
               {activeLeague.logoUrl ? (
                 <img
                   src={activeLeague.logoUrl}
                   alt={activeLeague.name}
-                  className="h-12 w-12 shrink-0 rounded-xl border border-kp-border-strong bg-kp-surface object-cover shadow-sm"
+                  className="h-11 w-11 shrink-0 rounded-xl border border-kp-border-strong bg-kp-surface object-cover shadow-[0_8px_24px_-8px_rgba(0,0,0,0.8)] sm:h-14 sm:w-14"
                 />
               ) : (
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-sm font-bold tracking-tight text-kp-text">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-sm font-bold tracking-tight text-kp-text-secondary sm:h-14 sm:w-14 sm:text-base">
                   {getInitials(activeLeague.name)}
                 </div>
               )}
-              <div className="min-w-0">
-                <div className="truncate text-lg font-bold tracking-tight text-kp-text sm:text-2xl">
+              <div className="text-left">
+                <div className="text-lg font-bold tracking-tight text-kp-text/95 sm:text-2xl">
                   {activeLeague.name}
                 </div>
-                <div className="truncate text-xs font-medium text-kp-text-muted">
-                  {auction?.name ?? "Live Player Auction"}
-                  {activeLeague.season ? ` · ${activeLeague.season}` : ""}
-                </div>
+                {(auction?.name || activeLeague.season) && (
+                  <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-kp-text-muted sm:text-xs">
+                    {[activeLeague.season, auction?.name].filter(Boolean).join(" · ")}
+                  </div>
+                )}
               </div>
-            </>
-          ) : (
-            <BrandLogo />
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-3">
-          {auction && currentLot && !isUnlimitedTime && (
-            <div
-              className={cn(
-                "hidden items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums sm:inline-flex",
-                timerTone
-              )}
-            >
-              <Clock className="h-3.5 w-3.5" />
-              <span>
-                {auction.status === "PAUSED"
-                  ? `Paused · ${remainingSeconds}s`
-                  : `${remainingSeconds}s`}
-              </span>
             </div>
-          )}
+          </div>
+        )}
 
-          {auction && (
-            <Badge
-              variant={
-                auction.status === "LIVE"
-                  ? "live"
-                  : auction.status === "PAUSED"
-                  ? "paused"
-                  : auction.status === "COMPLETED"
-                  ? "completed"
-                  : "upcoming"
-              }
-              dot={auction.status === "LIVE"}
-            >
-              {auction.status}
-            </Badge>
-          )}
-          <StatusIndicator status={connectionStatus} />
-          <Link to={auction ? `/auctions/${auction.id}/live` : "/auctions"}>
-            <Button size="sm" variant="ghost">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Exit</span>
-            </Button>
-          </Link>
-        </div>
-      </header>
-
-      {/* 2. Main Auction Stage – Centered Around Screen Middle */}
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-8 sm:px-10 lg:px-14">
         {outcomeBanner && (
           <div
             className={cn(
-              "mx-auto mb-8 flex w-full max-w-4xl items-center justify-center gap-3 rounded-2xl border px-6 py-4 text-lg font-bold tracking-tight shadow-lg md:text-2xl",
+              "mx-auto mb-7 flex w-full max-w-4xl items-center justify-center gap-3 rounded-2xl border px-6 py-4 text-lg font-bold tracking-tight shadow-lg md:text-2xl",
               outcomeBanner.outcome === "SOLD"
                 ? "border-kp-emerald/45 bg-kp-emerald-bg text-kp-emerald"
                 : "border-kp-red/45 bg-kp-red-bg text-kp-red"
