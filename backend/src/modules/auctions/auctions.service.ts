@@ -2,6 +2,7 @@ import { AuctionStatus, LotStatus, PlayerStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
+import { clearAuctionTimer } from "./timerManager";
 import {
   AddAuctionLotsInput,
   CreateAuctionInput,
@@ -164,13 +165,29 @@ export async function updateAuctionConfig(
   if (input.minSquadSize !== undefined) data.minSquadSize = input.minSquadSize;
   if (input.maxSquadSize !== undefined) data.maxSquadSize = input.maxSquadSize;
 
-  const updated = await prisma.auction.update({
-    where: { id: existing.id },
-    data,
-    include: {
-      _count: { select: { lots: true } },
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    if (input.timerSeconds === 0 && existing.currentLotId) {
+      await tx.auctionLot.update({
+        where: { id: existing.currentLotId },
+        data: {
+          deadlineAt: null,
+          pausedRemainingMs: null,
+        },
+      });
+    }
+
+    return tx.auction.update({
+      where: { id: existing.id },
+      data,
+      include: {
+        _count: { select: { lots: true } },
+      },
+    });
   });
+
+  if (input.timerSeconds === 0) {
+    clearAuctionTimer(existing.id);
+  }
 
   return serializeJson(updated);
 }

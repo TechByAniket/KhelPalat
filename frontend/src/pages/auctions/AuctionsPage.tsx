@@ -36,7 +36,7 @@ const createAuctionSchema = z
       .number()
       .int("Bid increment must be a whole number")
       .positive("Bid increment must be greater than 0"),
-    timerSeconds: z.coerce.number().int().min(5).max(300),
+    timerSeconds: z.coerce.number().int().min(0).max(300),
     extensionSeconds: z.coerce.number().int().min(0).max(120),
     minSquadSize: z
       .union([z.coerce.number().int().min(1).max(50), z.literal("")])
@@ -86,8 +86,8 @@ export function AuctionsPage() {
       name: "",
       biddingMode: "TEAM_OWNER",
       bidIncrement: 10000,
-      timerSeconds: 30,
-      extensionSeconds: 10,
+      timerSeconds: 0,
+      extensionSeconds: 0,
       minSquadSize: "",
       maxSquadSize: 15,
     },
@@ -218,7 +218,9 @@ export function AuctionsPage() {
                   <div>
                     <div className="text-[11px] text-kp-text-muted">Timer / Ext</div>
                     <div className="mt-0.5 font-semibold tabular-nums">
-                      {auction.timerSeconds}s / +{auction.extensionSeconds}s
+                      {auction.timerSeconds === 0
+                        ? "Unlimited"
+                        : `${auction.timerSeconds}s / +${auction.extensionSeconds}s`}
                     </div>
                   </div>
                   <div>
@@ -305,7 +307,7 @@ export function AuctionsPage() {
               {...form.register("bidIncrement")}
             />
             <Input
-              label="Countdown (seconds)"
+              label="Countdown (s, 0 = unlimited)"
               type="number"
               error={form.formState.errors.timerSeconds?.message}
               {...form.register("timerSeconds")}

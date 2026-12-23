@@ -57,9 +57,17 @@ export function PublicDisplayPage() {
   const teams = useMemo(() => liveState?.teams ?? [], [liveState?.teams]);
   const currentLot = auction?.currentLot ?? null;
 
+  const isUnlimitedTime = Boolean(
+    auction &&
+      (auction.timerSeconds === 0 ||
+        (auction.status !== "PAUSED" && currentLot && !currentLot.deadlineAt))
+  );
+
   const timerTone =
     auction?.status === "PAUSED"
       ? "border-kp-amber/40 bg-kp-amber-bg text-kp-amber"
+      : isUnlimitedTime
+      ? "border-kp-emerald/35 bg-kp-emerald-bg/50 text-kp-emerald"
       : remainingSeconds <= 5
       ? "border-kp-red/45 bg-kp-red-bg text-kp-red"
       : remainingSeconds <= 10
@@ -257,10 +265,18 @@ export function PublicDisplayPage() {
                         <Clock className="h-7 w-7" />
                         <div>
                           <div className="text-[11px] font-semibold uppercase tracking-[0.1em]">
-                            {auction.status === "PAUSED" ? "Paused" : "Remaining"}
+                            {auction.status === "PAUSED"
+                              ? "Paused"
+                              : isUnlimitedTime
+                              ? "Bidding Time"
+                              : "Remaining"}
                           </div>
                           <div className="text-4xl font-bold leading-none tabular-nums">
-                            {remainingSeconds}s
+                            {isUnlimitedTime && auction.status !== "PAUSED"
+                              ? "Unlimited"
+                              : auction.status === "PAUSED" && auction.timerSeconds === 0
+                              ? "Unlimited"
+                              : `${remainingSeconds}s`}
                           </div>
                         </div>
                       </div>

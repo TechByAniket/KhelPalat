@@ -20,8 +20,8 @@ export const createAuctionSchema = z
       .number()
       .int("Bid increment must be a whole number")
       .positive("Bid increment must be greater than 0"),
-    timerSeconds: z.coerce.number().int().min(5).max(300).default(30),
-    extensionSeconds: z.coerce.number().int().min(0).max(120).default(10),
+    timerSeconds: z.coerce.number().int().min(0).max(300).default(0),
+    extensionSeconds: z.coerce.number().int().min(0).max(120).default(0),
     minSquadSize: z.coerce.number().int().min(1).max(50).optional(),
     maxSquadSize: z.coerce.number().int().min(1).max(50).optional(),
   })
@@ -45,7 +45,7 @@ export const updateAuctionSchema = z
       .int("Bid increment must be a whole number")
       .positive("Bid increment must be greater than 0")
       .optional(),
-    timerSeconds: z.coerce.number().int().min(5).max(300).optional(),
+    timerSeconds: z.coerce.number().int().min(0).max(300).optional(),
     extensionSeconds: z.coerce.number().int().min(0).max(120).optional(),
     minSquadSize: z.coerce.number().int().min(1).max(50).nullable().optional(),
     maxSquadSize: z.coerce.number().int().min(1).max(50).nullable().optional(),

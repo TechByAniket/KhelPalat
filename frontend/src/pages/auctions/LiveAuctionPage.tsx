@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -34,6 +35,7 @@ import {
   formatTime,
   getInitials,
 } from "@/lib/utils";
+import { api, ApiError } from "@/services/api";
 
 function statText(
   stats: Record<string, string | number | boolean | null> | null | undefined,
@@ -130,9 +132,29 @@ export function LiveAuctionPage() {
     [teams, selectedTeamId]
   );
 
+  const isUnlimitedTime = Boolean(
+    auction &&
+      (auction.timerSeconds === 0 ||
+        (auction.status !== "PAUSED" && currentLot && !currentLot.deadlineAt))
+  );
+
+  const removeTimeLimit = useCallback(async () => {
+    if (!effectiveLeagueId || !auction) return;
+    try {
+      await api.patch(`/leagues/${effectiveLeagueId}/auctions/${auction.id}`, {
+        timerSeconds: 0,
+      });
+      toast.success("Timer limit removed — bidding time is now unlimited");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not update timer");
+    }
+  }, [effectiveLeagueId, auction]);
+
   const timerTone =
     auction?.status === "PAUSED"
       ? "text-kp-amber border-kp-amber/30 bg-kp-amber-bg"
+      : isUnlimitedTime
+      ? "text-kp-emerald border-kp-emerald/30 bg-kp-emerald-bg/50"
       : remainingSeconds <= 5
       ? "text-kp-red border-kp-red/35 bg-kp-red-bg"
       : remainingSeconds <= 10
@@ -293,6 +315,17 @@ export function LiveAuctionPage() {
                     Next Lot
                   </Button>
                 )}
+                {auction.status !== "COMPLETED" && auction.timerSeconds > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={isMutating}
+                    onClick={() => void removeTimeLimit()}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    Make Unlimited
+                  </Button>
+                )}
                 {auction.status !== "DRAFT" && (
                   <Button
                     size="sm"
@@ -436,10 +469,18 @@ export function LiveAuctionPage() {
                         <Clock className="h-5 w-5" />
                         <div>
                           <div className="text-[10px] font-semibold uppercase tracking-[0.08em]">
-                            {auction.status === "PAUSED" ? "Paused" : "Time Left"}
+                            {auction.status === "PAUSED"
+                              ? "Paused"
+                              : isUnlimitedTime
+                              ? "Bidding Time"
+                              : "Time Left"}
                           </div>
                           <div className="text-2xl font-bold leading-none tabular-nums">
-                            {remainingSeconds}s
+                            {isUnlimitedTime && auction.status !== "PAUSED"
+                              ? "Unlimited"
+                              : auction.status === "PAUSED" && auction.timerSeconds === 0
+                              ? "Unlimited"
+                              : `${remainingSeconds}s`}
                           </div>
                         </div>
                       </div>

@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import { AuctionStatus } from "@prisma/client";
 import {
   broadcastAuctionCompleted,
   broadcastAuctionPaused,
@@ -113,6 +114,13 @@ export async function updateAuctionConfigHandler(
       auctionId,
       req.body as UpdateAuctionInput
     );
+    if (
+      auction.status === AuctionStatus.LIVE ||
+      auction.status === AuctionStatus.PAUSED
+    ) {
+      const state = await getLiveAuctionState(leagueId, auctionId);
+      broadcastAuctionStateSynced(auctionId, state);
+    }
     res.status(200).json({
       success: true,
       data: { auction },

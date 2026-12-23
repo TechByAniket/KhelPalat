@@ -165,7 +165,10 @@ export async function startAuction(leagueId: string, auctionId: string) {
       );
     }
 
-    const deadlineAt = new Date(Date.now() + auction.timerSeconds * 1000);
+    const deadlineAt =
+      auction.timerSeconds > 0
+        ? new Date(Date.now() + auction.timerSeconds * 1000)
+        : null;
 
     await tx.auctionLot.update({
       where: { id: firstLot.id },
@@ -195,7 +198,11 @@ export async function startAuction(leagueId: string, auctionId: string) {
     return { lotId: firstLot.id, deadlineAt };
   });
 
-  scheduleLotTimer(auctionId, scheduled.lotId, scheduled.deadlineAt);
+  if (scheduled.deadlineAt) {
+    scheduleLotTimer(auctionId, scheduled.lotId, scheduled.deadlineAt);
+  } else {
+    clearAuctionTimer(auctionId);
+  }
 
   return getLiveAuctionState(leagueId, auctionId);
 }
@@ -226,7 +233,9 @@ export async function pauseAuction(leagueId: string, auctionId: string) {
       if (activeLot && activeLot.status === LotStatus.ACTIVE) {
         const remainingMs = activeLot.deadlineAt
           ? Math.max(0, activeLot.deadlineAt.getTime() - Date.now())
-          : auction.timerSeconds * 1000;
+          : auction.timerSeconds > 0
+          ? auction.timerSeconds * 1000
+          : null;
 
         await tx.auctionLot.update({
           where: { id: activeLot.id },
@@ -275,22 +284,32 @@ export async function resumeAuction(leagueId: string, auctionId: string) {
       });
 
       if (activeLot && activeLot.status === LotStatus.ACTIVE) {
-        const remainingMs =
-          activeLot.pausedRemainingMs && activeLot.pausedRemainingMs > 0
-            ? activeLot.pausedRemainingMs
-            : auction.timerSeconds * 1000;
+        if (auction.timerSeconds > 0) {
+          const remainingMs =
+            activeLot.pausedRemainingMs && activeLot.pausedRemainingMs > 0
+              ? activeLot.pausedRemainingMs
+              : auction.timerSeconds * 1000;
 
-        const deadlineAt = new Date(Date.now() + remainingMs);
+          const deadlineAt = new Date(Date.now() + remainingMs);
 
-        await tx.auctionLot.update({
-          where: { id: activeLot.id },
-          data: {
-            deadlineAt,
-            pausedRemainingMs: null,
-          },
-        });
+          await tx.auctionLot.update({
+            where: { id: activeLot.id },
+            data: {
+              deadlineAt,
+              pausedRemainingMs: null,
+            },
+          });
 
-        resumedTimer = { lotId: activeLot.id, deadlineAt };
+          resumedTimer = { lotId: activeLot.id, deadlineAt };
+        } else {
+          await tx.auctionLot.update({
+            where: { id: activeLot.id },
+            data: {
+              deadlineAt: null,
+              pausedRemainingMs: null,
+            },
+          });
+        }
       }
     }
 
@@ -362,7 +381,10 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
       return null;
     }
 
-    const deadlineAt = new Date(Date.now() + auction.timerSeconds * 1000);
+    const deadlineAt =
+      auction.timerSeconds > 0
+        ? new Date(Date.now() + auction.timerSeconds * 1000)
+        : null;
 
     await tx.auctionLot.update({
       where: { id: nextLot.id },
@@ -388,7 +410,7 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
     return { lotId: nextLot.id, deadlineAt };
   });
 
-  if (scheduled) {
+  if (scheduled?.deadlineAt) {
     scheduleLotTimer(auctionId, scheduled.lotId, scheduled.deadlineAt);
   } else {
     clearAuctionTimer(auctionId);

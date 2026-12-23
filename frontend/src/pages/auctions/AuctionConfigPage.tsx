@@ -42,7 +42,7 @@ const updateConfigSchema = z.object({
   name: z.string().trim().min(2).max(120),
   biddingMode: z.enum(["TEAM_OWNER", "AUCTIONEER"]),
   bidIncrement: z.coerce.number().int().positive(),
-  timerSeconds: z.coerce.number().int().min(5).max(300),
+  timerSeconds: z.coerce.number().int().min(0).max(300),
   extensionSeconds: z.coerce.number().int().min(0).max(120),
   minSquadSize: z
     .union([z.coerce.number().int().min(1).max(50), z.literal("")])
@@ -118,8 +118,8 @@ export function AuctionConfigPage() {
       name: auction?.name ?? "",
       biddingMode: (auction?.biddingMode ?? "TEAM_OWNER") as BiddingMode,
       bidIncrement: auction?.bidIncrement ?? 10000,
-      timerSeconds: auction?.timerSeconds ?? 30,
-      extensionSeconds: auction?.extensionSeconds ?? 10,
+      timerSeconds: auction?.timerSeconds ?? 0,
+      extensionSeconds: auction?.extensionSeconds ?? 0,
       minSquadSize: auction?.minSquadSize ?? "",
       maxSquadSize: auction?.maxSquadSize ?? "",
     },
@@ -312,7 +312,7 @@ export function AuctionConfigPage() {
                   {...form.register("bidIncrement")}
                 />
                 <Input
-                  label="Timer (s)"
+                  label="Timer (s, 0 = unlimited)"
                   type="number"
                   {...form.register("timerSeconds")}
                 />
