@@ -144,25 +144,25 @@ export function PublicDisplayPage() {
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-10 sm:px-10 lg:px-14">
         {/* League Identity Lockup integrated naturally above central spotlight */}
         {activeLeague && (
-          <div className="mb-7 flex flex-col items-center justify-center gap-2.5 text-center sm:mb-9">
-            <div className="inline-flex items-center gap-3.5">
+          <div className="mb-8 flex flex-col items-center justify-center gap-3 text-center sm:mb-10">
+            <div className="inline-flex flex-col items-center gap-3 sm:flex-row sm:gap-5">
               {activeLeague.logoUrl ? (
                 <img
                   src={activeLeague.logoUrl}
                   alt={activeLeague.name}
-                  className="h-11 w-11 shrink-0 rounded-xl border border-kp-border-strong bg-kp-surface object-cover shadow-[0_8px_24px_-8px_rgba(0,0,0,0.8)] sm:h-14 sm:w-14"
+                  className="h-20 w-auto max-w-[13rem] shrink-0 object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)] sm:h-24 lg:h-28"
                 />
               ) : (
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-sm font-bold tracking-tight text-kp-text-secondary sm:h-14 sm:w-14 sm:text-base">
+                <span className="text-3xl font-extrabold tracking-tight text-kp-text-secondary sm:text-4xl">
                   {getInitials(activeLeague.name)}
-                </div>
+                </span>
               )}
-              <div className="text-left">
-                <div className="text-lg font-bold tracking-tight text-kp-text/95 sm:text-2xl">
+              <div className="text-center sm:text-left">
+                <div className="text-xl font-bold tracking-tight text-kp-text/95 sm:text-2xl lg:text-3xl">
                   {activeLeague.name}
                 </div>
                 {(auction?.name || activeLeague.season) && (
-                  <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-kp-text-muted sm:text-xs">
+                  <div className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.16em] text-kp-text-muted sm:text-xs">
                     {[activeLeague.season, auction?.name].filter(Boolean).join(" · ")}
                   </div>
                 )}
@@ -294,12 +294,12 @@ export function PublicDisplayPage() {
                         <img
                           src={leadingTeamLogo}
                           alt={leadingTeam.name}
-                          className="h-24 w-24 shrink-0 rounded-2xl border border-kp-border-strong bg-kp-surface-elevated object-cover shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)] sm:h-28 sm:w-28 lg:h-32 lg:w-32"
+                          className="h-28 w-auto max-w-[11rem] shrink-0 object-contain drop-shadow-[0_14px_32px_rgba(0,0,0,0.8)] sm:h-32 sm:max-w-[13rem] lg:h-36 lg:max-w-[15rem]"
                         />
                       ) : (
-                        <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border border-kp-emerald/35 bg-kp-emerald-bg/60 text-2xl font-bold tracking-tight text-kp-emerald shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)] sm:h-28 sm:w-28 sm:text-3xl lg:h-32 lg:w-32">
+                        <span className="shrink-0 text-4xl font-extrabold tracking-tight text-kp-emerald sm:text-5xl">
                           {leadingTeam.shortName || getInitials(leadingTeam.name)}
-                        </div>
+                        </span>
                       )}
 
                       <div className="min-w-0">
