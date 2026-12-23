@@ -1,6 +1,21 @@
 import crypto from "node:crypto";
+import { z } from "zod";
 import { resolveSupabaseStorageConfig } from "../config/env";
 import { AppError } from "./errors";
+
+export const uploadImageSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  contentType: z.enum([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+  ]),
+  dataUrl: z.string().min(20, "Image payload is required"),
+});
+
+export type UploadImageInput = z.infer<typeof uploadImageSchema>;
 
 const MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -10,7 +25,7 @@ const MIME_TO_EXT: Record<string, string> = {
   "image/gif": "gif",
 };
 
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function decodeImageBuffer(dataUrlOrBase64: string): Buffer {
   const commaIdx = dataUrlOrBase64.indexOf(",");
@@ -23,9 +38,9 @@ function decodeImageBuffer(dataUrlOrBase64: string): Buffer {
   if (buffer.length === 0) {
     throw new AppError("Uploaded image file is empty", 400, "INVALID_IMAGE");
   }
-  if (buffer.length > MAX_PHOTO_BYTES) {
+  if (buffer.length > MAX_IMAGE_BYTES) {
     throw new AppError(
-      "Player photo exceeds 5 MB maximum size",
+      "Uploaded image exceeds 5 MB maximum size",
       400,
       "IMAGE_TOO_LARGE"
     );
@@ -60,11 +75,12 @@ async function ensurePublicBucket(
   });
 }
 
-export async function uploadPlayerPhotoToSupabase(params: {
-  leagueId: string;
+export async function uploadImageToSupabase(params: {
+  folderPath: string;
   fileName: string;
   contentType: string;
   dataUrl: string;
+  fallbackBase?: string;
 }): Promise<{ url: string; path: string }> {
   const { url, bucket, serviceRoleKey } = resolveSupabaseStorageConfig();
 
@@ -93,9 +109,12 @@ export async function uploadPlayerPhotoToSupabase(params: {
       .toLowerCase()
       .replace(/[^a-z0-9-_]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "player";
+      .slice(0, 40) ||
+    params.fallbackBase ||
+    "image";
 
-  const objectPath = `leagues/${params.leagueId}/players/${Date.now()}-${safeBase}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+  const cleanFolder = params.folderPath.replace(/^\/+|\/+$/g, "");
+  const objectPath = `${cleanFolder}/${Date.now()}-${safeBase}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
   const encodedBucket = encodeURIComponent(bucket);
   const encodedPath = encodeStoragePath(objectPath);
   const uploadUrl = `${url}/storage/v1/object/${encodedBucket}/${encodedPath}`;
@@ -125,7 +144,7 @@ export async function uploadPlayerPhotoToSupabase(params: {
       });
     } else {
       throw new AppError(
-        `Photo upload failed: ${errText || response.statusText}`,
+        `Image upload failed: ${errText || response.statusText}`,
         502,
         "STORAGE_UPLOAD_FAILED"
       );
@@ -135,7 +154,7 @@ export async function uploadPlayerPhotoToSupabase(params: {
   if (!response.ok) {
     const retryErr = await response.text();
     throw new AppError(
-      `Photo upload failed: ${retryErr || response.statusText}`,
+      `Image upload failed: ${retryErr || response.statusText}`,
       502,
       "STORAGE_UPLOAD_FAILED"
     );
@@ -146,4 +165,19 @@ export async function uploadPlayerPhotoToSupabase(params: {
     url: publicUrl,
     path: objectPath,
   };
+}
+
+export async function uploadPlayerPhotoToSupabase(params: {
+  leagueId: string;
+  fileName: string;
+  contentType: string;
+  dataUrl: string;
+}): Promise<{ url: string; path: string }> {
+  return uploadImageToSupabase({
+    folderPath: `leagues/${params.leagueId}/players`,
+    fileName: params.fileName,
+    contentType: params.contentType,
+    dataUrl: params.dataUrl,
+    fallbackBase: "player",
+  });
 }

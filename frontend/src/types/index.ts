@@ -21,6 +21,7 @@ export interface League {
   name: string;
   season?: string | null;
   description?: string | null;
+  logoUrl?: string | null;
   status: LeagueStatus;
   createdBy: string;
   createdAt: string;
@@ -49,6 +50,7 @@ export interface Team {
   leagueId: string;
   name: string;
   shortName?: string | null;
+  logoUrl?: string | null;
   ownerId?: string | null;
   initialPurse: number;
   remainingPurse: number;

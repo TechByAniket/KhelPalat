@@ -1,6 +1,10 @@
 import { NextFunction, Request, Response } from "express";
 import { AppError } from "../../utils/errors";
 import {
+  uploadImageToSupabase,
+  type UploadImageInput,
+} from "../../utils/supabaseStorage";
+import {
   addLeagueMember,
   createLeague,
   deleteLeague,
@@ -19,6 +23,29 @@ import {
   UpdateLeagueInput,
   UpdateLeagueMemberInput,
 } from "./leagues.validation";
+
+export async function uploadLeagueLogoHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const body = req.body as UploadImageInput;
+    const result = await uploadImageToSupabase({
+      folderPath: "leagues/logos",
+      fileName: body.fileName,
+      contentType: body.contentType,
+      dataUrl: body.dataUrl,
+      fallbackBase: "league-logo",
+    });
+    res.status(201).json({
+      success: true,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function createLeagueHandler(
   req: Request,

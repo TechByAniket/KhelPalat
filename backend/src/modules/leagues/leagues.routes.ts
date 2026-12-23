@@ -7,6 +7,7 @@ import {
   validateParams,
   validateQuery,
 } from "../../middleware/validate.middleware";
+import { uploadImageSchema } from "../../utils/supabaseStorage";
 import {
   addLeagueMemberHandler,
   createLeagueHandler,
@@ -17,6 +18,7 @@ import {
   removeLeagueMemberHandler,
   updateLeagueHandler,
   updateLeagueMemberHandler,
+  uploadLeagueLogoHandler,
 } from "./leagues.controller";
 import {
   addLeagueMemberSchema,
@@ -32,6 +34,13 @@ import {
 const leaguesRouter = Router();
 
 leaguesRouter.use(authenticate);
+
+leaguesRouter.post(
+  "/logo",
+  requireRoles(UserRole.ADMIN),
+  validateBody(uploadImageSchema),
+  uploadLeagueLogoHandler
+);
 
 leaguesRouter.post(
   "/",

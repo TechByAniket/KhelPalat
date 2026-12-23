@@ -8,6 +8,12 @@ export const leagueTeamParamsSchema = z.object({
 export const createTeamSchema = z.object({
   name: z.string().trim().min(2, "Team name must be at least 2 characters").max(100),
   shortName: z.string().trim().min(2).max(12).optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .url("Logo URL must be a valid URL")
+    .optional()
+    .or(z.literal("")),
   ownerId: z.string().uuid("Invalid owner user ID").optional(),
   ownerEmail: z.string().trim().email("Valid owner email is required").toLowerCase().optional(),
   initialPurse: z.coerce
@@ -20,6 +26,13 @@ export const updateTeamSchema = z
   .object({
     name: z.string().trim().min(2).max(100).optional(),
     shortName: z.string().trim().min(2).max(12).nullable().optional(),
+    logoUrl: z
+      .string()
+      .trim()
+      .url("Logo URL must be a valid URL")
+      .nullable()
+      .optional()
+      .or(z.literal("")),
     ownerId: z.string().uuid("Invalid owner user ID").nullable().optional(),
     initialPurse: z.coerce
       .number()

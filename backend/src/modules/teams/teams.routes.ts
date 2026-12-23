@@ -4,6 +4,7 @@ import { authenticate } from "../../middleware/auth.middleware";
 import { requireLeagueRole } from "../../middleware/rbac.middleware";
 import { validateBody, validateParams } from "../../middleware/validate.middleware";
 import { leagueIdParamSchema } from "../leagues/leagues.validation";
+import { uploadImageSchema } from "../../utils/supabaseStorage";
 import {
   createTeamHandler,
   deleteTeamHandler,
@@ -11,6 +12,7 @@ import {
   getTeamDetailsHandler,
   listLeagueTeamsHandler,
   updateTeamHandler,
+  uploadTeamLogoHandler,
 } from "./teams.controller";
 import {
   createTeamSchema,
@@ -44,6 +46,14 @@ teamsRouter.get(
     LeagueRole.VIEWER,
   ]),
   getTeamDetailsHandler
+);
+
+teamsRouter.post(
+  "/logo",
+  validateParams(leagueIdParamSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  validateBody(uploadImageSchema),
+  uploadTeamLogoHandler
 );
 
 teamsRouter.post(

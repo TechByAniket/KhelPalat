@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/Table";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
+import { getInitials } from "@/lib/utils";
 import type { LeagueStatus } from "@/types";
 
 export function LeaguesPage() {
@@ -125,18 +126,31 @@ export function LeaguesPage() {
                 return (
                   <TableRow key={league.id}>
                     <TableCell>
-                      <div className="min-w-[180px]">
-                        <Link
-                          to={`/leagues/${league.id}`}
-                          className="font-semibold text-kp-text hover:underline underline-offset-4"
-                        >
-                          {league.name}
-                        </Link>
-                        {league.description && (
-                          <p className="mt-0.5 line-clamp-1 text-xs text-kp-text-muted">
-                            {league.description}
-                          </p>
+                      <div className="flex min-w-[200px] items-center gap-3">
+                        {league.logoUrl ? (
+                          <img
+                            src={league.logoUrl}
+                            alt={league.name}
+                            className="h-9 w-9 shrink-0 rounded-lg border border-kp-border-strong bg-kp-surface object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-kp-border bg-kp-surface-elevated text-[11px] font-bold text-kp-text-secondary">
+                            {getInitials(league.name)}
+                          </div>
                         )}
+                        <div className="min-w-0">
+                          <Link
+                            to={`/leagues/${league.id}`}
+                            className="font-semibold text-kp-text hover:underline underline-offset-4"
+                          >
+                            {league.name}
+                          </Link>
+                          {league.description && (
+                            <p className="mt-0.5 line-clamp-1 text-xs text-kp-text-muted">
+                              {league.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     </TableCell>
                     <TableCell className="text-kp-text-secondary">

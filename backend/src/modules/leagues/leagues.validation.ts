@@ -14,6 +14,12 @@ export const createLeagueSchema = z.object({
   name: z.string().trim().min(2, "League name must be at least 2 characters").max(120),
   season: z.string().trim().max(60).optional(),
   description: z.string().trim().max(1000).optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .url("Logo URL must be a valid URL")
+    .optional()
+    .or(z.literal("")),
 });
 
 export const updateLeagueSchema = z
@@ -21,6 +27,13 @@ export const updateLeagueSchema = z
     name: z.string().trim().min(2).max(120).optional(),
     season: z.string().trim().max(60).nullable().optional(),
     description: z.string().trim().max(1000).nullable().optional(),
+    logoUrl: z
+      .string()
+      .trim()
+      .url("Logo URL must be a valid URL")
+      .nullable()
+      .optional()
+      .or(z.literal("")),
     status: z.nativeEnum(LeagueStatus).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

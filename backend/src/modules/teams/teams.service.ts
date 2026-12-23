@@ -93,6 +93,7 @@ export async function createTeam(leagueId: string, input: CreateTeamInput) {
         leagueId,
         name: input.name,
         shortName: input.shortName,
+        logoUrl: input.logoUrl || null,
         ownerId: resolvedOwnerId,
         initialPurse,
         remainingPurse: initialPurse,
@@ -170,6 +171,7 @@ export async function updateTeam(
 
     if (input.name !== undefined) data.name = input.name;
     if (input.shortName !== undefined) data.shortName = input.shortName;
+    if (input.logoUrl !== undefined) data.logoUrl = input.logoUrl || null;
     if (input.ownerId !== undefined) {
       data.owner = input.ownerId
         ? { connect: { id: input.ownerId } }

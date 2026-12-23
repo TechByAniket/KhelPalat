@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -5,6 +6,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
+import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { Input } from "@/components/ui/Input";
 import { useLeague } from "@/context/LeagueContext";
 import { api, ApiError } from "@/services/api";
@@ -14,6 +16,12 @@ const createLeagueSchema = z.object({
   name: z.string().trim().min(2, "League name must be at least 2 characters").max(120),
   season: z.string().trim().max(60).optional(),
   description: z.string().trim().max(1000).optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .url("Must be a valid URL")
+    .optional()
+    .or(z.literal("")),
 });
 
 type CreateLeagueValues = z.infer<typeof createLeagueSchema>;
@@ -24,6 +32,7 @@ interface CreateLeagueDialogProps {
 }
 
 export function CreateLeagueDialog({ open, onClose }: CreateLeagueDialogProps) {
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const queryClient = useQueryClient();
   const { setActiveLeagueId } = useLeague();
 
@@ -31,6 +40,8 @@ export function CreateLeagueDialog({ open, onClose }: CreateLeagueDialogProps) {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<CreateLeagueValues>({
     resolver: zodResolver(createLeagueSchema),
@@ -38,6 +49,7 @@ export function CreateLeagueDialog({ open, onClose }: CreateLeagueDialogProps) {
       name: "",
       season: "",
       description: "",
+      logoUrl: "",
     },
   });
 
@@ -47,6 +59,7 @@ export function CreateLeagueDialog({ open, onClose }: CreateLeagueDialogProps) {
         name: values.name,
         season: values.season || undefined,
         description: values.description || undefined,
+        logoUrl: values.logoUrl || undefined,
       }),
     onSuccess: async (data) => {
       await queryClient.invalidateQueries({ queryKey: ["leagues"] });
@@ -84,6 +97,18 @@ export function CreateLeagueDialog({ open, onClose }: CreateLeagueDialogProps) {
           error={errors.season?.message}
           {...register("season")}
         />
+        <ImageUploadField
+          label="League Logo (optional)"
+          value={watch("logoUrl")}
+          onChange={(url) =>
+            setValue("logoUrl", url, { shouldValidate: true, shouldDirty: true })
+          }
+          uploadPath="/leagues/logo"
+          onUploadingChange={setIsUploadingLogo}
+          successMessage="League logo uploaded"
+          error={errors.logoUrl?.message}
+        />
+
         <div className="space-y-1.5">
           <label
             htmlFor="league-description"
@@ -107,7 +132,7 @@ export function CreateLeagueDialog({ open, onClose }: CreateLeagueDialogProps) {
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" loading={mutation.isPending}>
+          <Button type="submit" disabled={isUploadingLogo} loading={mutation.isPending}>
             Create league
           </Button>
         </div>

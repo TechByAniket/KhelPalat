@@ -35,6 +35,7 @@ export async function createLeague(userId: string, input: CreateLeagueInput) {
         name: input.name,
         season: input.season,
         description: input.description,
+        logoUrl: input.logoUrl || null,
         createdBy: userId,
       },
     });
@@ -118,9 +119,16 @@ export async function updateLeague(leagueId: string, input: UpdateLeagueInput) {
     throw new AppError("League not found", 404, "LEAGUE_NOT_FOUND");
   }
 
+  const data: Prisma.LeagueUpdateInput = {};
+  if (input.name !== undefined) data.name = input.name;
+  if (input.season !== undefined) data.season = input.season;
+  if (input.description !== undefined) data.description = input.description;
+  if (input.logoUrl !== undefined) data.logoUrl = input.logoUrl || null;
+  if (input.status !== undefined) data.status = input.status;
+
   return prisma.league.update({
     where: { id: leagueId },
-    data: input,
+    data,
     include: leagueSummaryInclude,
   });
 }

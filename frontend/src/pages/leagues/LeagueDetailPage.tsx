@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -55,6 +56,12 @@ const updateLeagueSchema = z.object({
   name: z.string().trim().min(2).max(120),
   season: z.string().trim().max(60).optional(),
   description: z.string().trim().max(1000).optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .url("Must be a valid URL")
+    .optional()
+    .or(z.literal("")),
   status: z.enum(["DRAFT", "ACTIVE", "COMPLETED", "ARCHIVED"]),
 });
 
@@ -70,6 +77,7 @@ export function LeagueDetailPage() {
 
   const [activeTab, setActiveTab] = useState("overview");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
   useEffect(() => {
     if (leagueId) {
@@ -131,6 +139,7 @@ export function LeagueDetailPage() {
       name: league?.name ?? "",
       season: league?.season ?? "",
       description: league?.description ?? "",
+      logoUrl: league?.logoUrl ?? "",
       status: (league?.status ?? "DRAFT") as LeagueStatus,
     },
   });
@@ -180,6 +189,7 @@ export function LeagueDetailPage() {
         name: values.name,
         season: values.season || null,
         description: values.description || null,
+        logoUrl: values.logoUrl || null,
         status: values.status,
       }),
     onSuccess: async () => {
@@ -680,6 +690,20 @@ export function LeagueDetailPage() {
                       <option value="ARCHIVED">ARCHIVED</option>
                     </select>
                   </div>
+                  <ImageUploadField
+                    label="League Logo"
+                    value={settingsForm.watch("logoUrl")}
+                    onChange={(url) =>
+                      settingsForm.setValue("logoUrl", url, {
+                        shouldValidate: true,
+                        shouldDirty: true,
+                      })
+                    }
+                    uploadPath="/leagues/logo"
+                    onUploadingChange={setIsUploadingLogo}
+                    successMessage="League logo uploaded"
+                    error={settingsForm.formState.errors.logoUrl?.message}
+                  />
                   <div className="space-y-1.5">
                     <label
                       htmlFor="settings-description"
@@ -694,7 +718,11 @@ export function LeagueDetailPage() {
                       {...settingsForm.register("description")}
                     />
                   </div>
-                  <Button type="submit" loading={updateLeagueMutation.isPending}>
+                  <Button
+                    type="submit"
+                    disabled={isUploadingLogo}
+                    loading={updateLeagueMutation.isPending}
+                  >
                     Save changes
                   </Button>
                 </form>

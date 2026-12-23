@@ -85,6 +85,7 @@ model League {
   name        String
   season      String?
   description String?
+  logoUrl     String?      @map("logo_url")
   status      LeagueStatus @default(DRAFT)
   createdBy   String       @map("created_by") @db.Uuid
   createdAt   DateTime     @default(now()) @map("created_at")
@@ -120,6 +121,7 @@ model Team {
   leagueId       String   @map("league_id") @db.Uuid
   name           String
   shortName      String?  @map("short_name")
+  logoUrl        String?  @map("logo_url")
   ownerId        String?  @map("owner_id") @db.Uuid
   initialPurse   BigInt   @map("initial_purse")
   remainingPurse BigInt   @map("remaining_purse")

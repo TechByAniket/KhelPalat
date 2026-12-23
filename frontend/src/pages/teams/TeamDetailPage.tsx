@@ -92,9 +92,17 @@ export function TeamDetailPage() {
             <Card className="lg:col-span-2">
               <CardHeader>
                 <div className="flex items-center gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-sm font-bold">
-                    {team.shortName || getInitials(team.name)}
-                  </div>
+                  {team.logoUrl ? (
+                    <img
+                      src={team.logoUrl}
+                      alt={team.name}
+                      className="h-12 w-12 shrink-0 rounded-xl border border-kp-border-strong bg-kp-surface object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-sm font-bold">
+                      {team.shortName || getInitials(team.name)}
+                    </div>
+                  )}
                   <div>
                     <CardTitle className="text-lg">{team.name}</CardTitle>
                     <CardDescription>

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
@@ -23,6 +24,12 @@ import type { Team } from "@/types";
 const teamFormSchema = z.object({
   name: z.string().trim().min(2, "Team name must be at least 2 characters").max(100),
   shortName: z.string().trim().max(12).optional(),
+  logoUrl: z
+    .string()
+    .trim()
+    .url("Must be a valid URL")
+    .optional()
+    .or(z.literal("")),
   ownerEmail: z
     .string()
     .trim()
@@ -43,6 +50,7 @@ export function TeamsPage() {
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [deletingTeam, setDeletingTeam] = useState<Team | null>(null);
   const [formLeagueId, setFormLeagueId] = useState<string>("");
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -76,6 +84,7 @@ export function TeamsPage() {
     defaultValues: {
       name: "",
       shortName: "",
+      logoUrl: "",
       ownerEmail: "",
       initialPurse: 1000000,
     },
@@ -87,6 +96,7 @@ export function TeamsPage() {
     form.reset({
       name: "",
       shortName: "",
+      logoUrl: "",
       ownerEmail: "",
       initialPurse: 1000000,
     });
@@ -99,6 +109,7 @@ export function TeamsPage() {
     form.reset({
       name: team.name,
       shortName: team.shortName ?? "",
+      logoUrl: team.logoUrl ?? "",
       ownerEmail: team.owner?.email ?? "",
       initialPurse: team.initialPurse,
     });
@@ -119,6 +130,7 @@ export function TeamsPage() {
           result: await api.patch(`/leagues/${targetLeagueId}/teams/${editingTeam.id}`, {
             name: values.name,
             shortName: values.shortName || null,
+            logoUrl: values.logoUrl || null,
             initialPurse: values.initialPurse,
           }),
         };
@@ -128,6 +140,7 @@ export function TeamsPage() {
         result: await api.post(`/leagues/${targetLeagueId}/teams`, {
           name: values.name,
           shortName: values.shortName || undefined,
+          logoUrl: values.logoUrl || undefined,
           ownerEmail: values.ownerEmail || undefined,
           initialPurse: values.initialPurse,
         }),
@@ -266,9 +279,17 @@ export function TeamsPage() {
                     <div>
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-xs font-bold text-kp-text">
-                            {team.shortName || getInitials(team.name)}
-                          </div>
+                          {team.logoUrl ? (
+                            <img
+                              src={team.logoUrl}
+                              alt={team.name}
+                              className="h-10 w-10 shrink-0 rounded-xl border border-kp-border-strong bg-kp-surface object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-kp-border-strong bg-kp-surface-elevated text-xs font-bold text-kp-text">
+                              {team.shortName || getInitials(team.name)}
+                            </div>
+                          )}
                           <div className="min-w-0">
                             <Link
                               to={`/teams/${team.id}`}
@@ -412,6 +433,29 @@ export function TeamsPage() {
             error={form.formState.errors.shortName?.message}
             {...form.register("shortName")}
           />
+          <ImageUploadField
+            label="Team Logo (optional)"
+            value={form.watch("logoUrl")}
+            onChange={(url) =>
+              form.setValue("logoUrl", url, {
+                shouldValidate: true,
+                shouldDirty: true,
+              })
+            }
+            uploadPath={
+              (editingTeam ? editingTeam.leagueId || activeLeagueId : formLeagueId || activeLeagueId)
+                ? `/leagues/${editingTeam ? editingTeam.leagueId || activeLeagueId : formLeagueId || activeLeagueId}/teams/logo`
+                : ""
+            }
+            missingTargetMessage="Select a league before uploading a team logo"
+            fallbackPreview={
+              form.watch("shortName") ||
+              (form.watch("name") ? getInitials(form.watch("name")) : undefined)
+            }
+            onUploadingChange={setIsUploadingLogo}
+            successMessage="Team logo uploaded"
+            error={form.formState.errors.logoUrl?.message}
+          />
           {!editingTeam && (
             <Input
               label="Owner email (optional)"
@@ -438,7 +482,11 @@ export function TeamsPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" loading={saveMutation.isPending}>
+            <Button
+              type="submit"
+              disabled={isUploadingLogo}
+              loading={saveMutation.isPending}
+            >
               {editingTeam ? "Save changes" : "Create team"}
             </Button>
           </div>
