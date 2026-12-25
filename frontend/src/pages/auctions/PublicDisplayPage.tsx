@@ -287,7 +287,7 @@ export function PublicDisplayPage() {
           <img
             src={activeLeague.logoUrl}
             alt=""
-            className="h-[60vh] w-[60vw] max-h-[62vmin] max-w-[62vw] object-contain opacity-[0.065] grayscale contrast-125 brightness-90"
+            className="h-[60vh] w-[60vw] max-h-[62vmin] max-w-[62vw] object-contain opacity-[0.10] grayscale contrast-125 brightness-90"
           />
         </div>
       )}
@@ -327,7 +327,9 @@ export function PublicDisplayPage() {
           </Badge>
         )}
 
-        <StatusIndicator status={connectionStatus} />
+        {connectionStatus !== "LIVE" && (
+          <StatusIndicator status={connectionStatus} />
+        )}
 
         <Link
           to={auction ? `/auctions/${auction.id}/live` : "/auctions"}
