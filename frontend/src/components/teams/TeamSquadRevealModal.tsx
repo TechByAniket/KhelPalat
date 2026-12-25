@@ -308,7 +308,6 @@ export function TeamSquadRevealModal({
   const [revealedCount, setRevealedCount] = useState(0);
   const [confettiActive, setConfettiActive] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
-  const squadScrollRef = useRef<HTMLDivElement | null>(null);
 
   const squadPlayers = useMemo<RevealPlayer[]>(() => {
     if (!team) return [];
@@ -434,25 +433,41 @@ export function TeamSquadRevealModal({
     confettiGraceMs,
   ]);
 
-  // Smoothly auto-scroll to keep the newest revealed player centered/in view for large squads
-  useEffect(() => {
-    if (!introFinished || revealedCount <= 0) return;
-    const container = squadScrollRef.current;
-    if (!container) return;
-    const cards = container.querySelectorAll<HTMLElement>("[data-reveal-card]");
-    const latestCard = cards[revealedCount - 1];
-    if (latestCard) {
-      latestCard.scrollIntoView({
-        behavior: reducedMotion ? "auto" : "smooth",
-        block: "nearest",
-        inline: "center",
-      });
-    }
-  }, [introFinished, revealedCount, reducedMotion]);
-
   if (!open || !team || typeof document === "undefined") {
     return null;
   }
+
+  const totalPlayers = squadPlayers.length;
+  const sizing =
+    totalPlayers >= 13
+      ? {
+          gridGap: "gap-x-3.5 gap-y-4 sm:gap-x-4 sm:gap-y-5 lg:gap-x-5 lg:gap-y-5",
+          cardWidth: "w-28 sm:w-32 md:w-36 lg:w-[8.75rem] xl:w-[9.5rem]",
+          portraitBox:
+            "h-36 w-28 sm:h-40 sm:w-32 md:h-44 md:w-36 lg:h-[min(11.75rem,22vh)] lg:w-[8.75rem] xl:h-[min(12.75rem,24vh)] xl:w-[9.5rem]",
+          nameSize: "mt-2 text-xs font-bold sm:text-sm",
+          badgeSize: "mt-1.5 px-2.5 py-0.5 text-[10px]",
+          initialsSize: "text-2xl sm:text-3xl",
+        }
+      : totalPlayers >= 8
+      ? {
+          gridGap: "gap-x-4 gap-y-5 sm:gap-x-5 sm:gap-y-6 lg:gap-x-6 lg:gap-y-6",
+          cardWidth: "w-36 sm:w-40 md:w-44 lg:w-[11.25rem]",
+          portraitBox:
+            "h-44 w-36 sm:h-48 sm:w-40 md:h-52 md:w-44 lg:h-[min(15rem,30vh)] lg:w-[11.25rem]",
+          nameSize: "mt-2.5 text-sm font-bold sm:text-base",
+          badgeSize: "mt-1.5 px-3 py-0.5 text-[10px] sm:text-[11px]",
+          initialsSize: "text-3xl sm:text-4xl",
+        }
+      : {
+          gridGap: "gap-x-5 gap-y-6 sm:gap-x-6 lg:gap-x-8",
+          cardWidth: "w-40 sm:w-48 md:w-52 lg:w-[14.5rem]",
+          portraitBox:
+            "h-52 w-40 sm:h-60 sm:w-48 md:h-64 md:w-52 lg:h-[min(19.5rem,40vh)] lg:w-[14.5rem]",
+          nameSize: "mt-3 text-sm font-bold sm:text-base lg:text-lg",
+          badgeSize: "mt-1.5 px-3.5 py-1 text-[11px]",
+          initialsSize: "text-4xl sm:text-5xl",
+        };
 
   return createPortal(
     <div
@@ -599,9 +614,9 @@ export function TeamSquadRevealModal({
           </div>
         </div>
 
-        {/* Sequential Horizontal Player Reveal */}
+        {/* Sequential Horizontal Wrapped Player Reveal (Fits without horizontal scroll) */}
         {introFinished && (
-          <div className="w-full max-w-[96vw]">
+          <div className="max-h-[calc(100vh-11rem)] w-full max-w-[96vw] overflow-y-auto overflow-x-hidden px-2 pb-3 pt-1">
             {squadPlayers.length === 0 ? (
               <div
                 style={
@@ -623,61 +638,66 @@ export function TeamSquadRevealModal({
               </div>
             ) : (
               <div
-                ref={squadScrollRef}
-                className="flex w-full items-start overflow-x-auto px-6 pb-4 pt-2"
+                className={`mx-auto flex w-full flex-wrap items-start justify-center ${sizing.gridGap}`}
               >
-                <div className="mx-auto flex flex-nowrap items-start gap-6 sm:gap-8 lg:gap-10">
-                  {squadPlayers.slice(0, revealedCount).map((player) => (
+                {squadPlayers.slice(0, revealedCount).map((player) => (
+                  <div
+                    key={player.id}
+                    data-reveal-card
+                    style={
+                      reducedMotion
+                        ? undefined
+                        : {
+                            animation:
+                              "kpPlayerCardEnter 780ms cubic-bezier(0.22, 1, 0.36, 1) both",
+                          }
+                    }
+                    className={`flex ${sizing.cardWidth} shrink-0 flex-col items-center text-center`}
+                  >
+                    {/* Prominent Portrait Container */}
                     <div
-                      key={player.id}
-                      data-reveal-card
-                      style={
-                        reducedMotion
-                          ? undefined
-                          : {
-                              animation:
-                                "kpPlayerCardEnter 780ms cubic-bezier(0.22, 1, 0.36, 1) both",
-                            }
-                      }
-                      className="flex w-52 shrink-0 flex-col items-center text-center sm:w-56 md:w-64 lg:w-72"
+                      className={`relative ${sizing.portraitBox} overflow-hidden rounded-2xl border border-kp-border-strong bg-kp-surface-elevated shadow-[0_20px_48px_-16px_rgba(0,0,0,0.9)]`}
                     >
-                      {/* Dominant Portrait Container */}
-                      <div className="relative h-64 w-48 overflow-hidden rounded-2xl border border-kp-border-strong bg-kp-surface-elevated shadow-[0_24px_56px_-16px_rgba(0,0,0,0.92)] sm:h-72 sm:w-56 md:h-80 md:w-64 lg:h-[min(24rem,48vh)] lg:w-72">
-                        {player.imageUrl ? (
-                          <img
-                            src={player.imageUrl}
-                            alt={player.name}
-                            className="h-full w-full object-cover object-top"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-kp-surface-elevated to-kp-surface text-5xl font-bold text-kp-text-secondary">
-                            {getInitials(player.name)}
-                          </div>
-                        )}
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent"
+                      {player.imageUrl ? (
+                        <img
+                          src={player.imageUrl}
+                          alt={player.name}
+                          className="h-full w-full object-cover object-top"
                         />
-                        {player.isCaptain && (
-                          <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-black/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-kp-amber backdrop-blur-sm">
-                            <Crown className="h-3.5 w-3.5" />
-                            Captain
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Player Name Directly Below Portrait */}
-                      <h3 className="mt-3.5 w-full truncate text-base font-bold tracking-tight text-kp-text sm:text-lg lg:text-xl">
-                        {player.name}
-                      </h3>
-
-                      {/* Capsule Role Badge Directly Below Name */}
-                      <div className="mt-2 inline-flex items-center rounded-full border border-kp-border-hover bg-kp-surface-elevated px-4 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-kp-text shadow-[0_8px_20px_-6px_rgba(0,0,0,0.88)]">
-                        {player.role}
-                      </div>
+                      ) : (
+                        <div
+                          className={`flex h-full w-full items-center justify-center bg-gradient-to-b from-kp-surface-elevated to-kp-surface font-bold text-kp-text-secondary ${sizing.initialsSize}`}
+                        >
+                          {getInitials(player.name)}
+                        </div>
+                      )}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/70 to-transparent"
+                      />
+                      {player.isCaptain && (
+                        <div className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-black/80 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-kp-amber backdrop-blur-sm">
+                          <Crown className="h-3 w-3" />
+                          Captain
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
+
+                    {/* Player Name Directly Below Portrait */}
+                    <h3
+                      className={`w-full truncate tracking-tight text-kp-text ${sizing.nameSize}`}
+                    >
+                      {player.name}
+                    </h3>
+
+                    {/* Capsule Role Badge Directly Below Name */}
+                    <div
+                      className={`inline-flex items-center rounded-full border border-kp-border-hover bg-kp-surface-elevated font-semibold uppercase tracking-[0.11em] text-kp-text shadow-[0_8px_20px_-6px_rgba(0,0,0,0.88)] ${sizing.badgeSize}`}
+                    >
+                      {player.role}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
