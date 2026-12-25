@@ -73,7 +73,7 @@ export const addAuctionLotsSchema = z
   .object({
     playerIds: z.array(z.string().uuid("Invalid player ID")).min(1).max(500).optional(),
     addAllAvailable: z.boolean().optional(),
-    randomize: z.boolean().optional(),
+    randomize: z.boolean().optional().default(true),
   })
   .refine(
     (d) => (d.playerIds && d.playerIds.length > 0) || d.addAllAvailable === true,

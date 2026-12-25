@@ -237,7 +237,7 @@ export async function deleteAuction(leagueId: string, auctionId: string) {
   });
 }
 
-function shufflePlayersCrypto<T>(items: T[]): T[] {
+export function shufflePlayersCrypto<T>(items: T[]): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i -= 1) {
     const j = crypto.randomInt(0, i + 1);
@@ -307,7 +307,7 @@ export async function addPlayersToAuction(
       },
       orderBy: [{ category: "asc" }, { name: "asc" }],
     });
-    playersToAdd = input.randomize ? shufflePlayersCrypto(found) : found;
+    playersToAdd = input.randomize !== false ? shufflePlayersCrypto(found) : found;
   } else {
     const requestedIds = Array.from(new Set(input.playerIds ?? []));
     const foundPlayers = await prisma.player.findMany({

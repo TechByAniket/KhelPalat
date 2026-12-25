@@ -1,16 +1,16 @@
 export const DEFAULT_SLAB_MAX_BID_AMOUNT = 8_500_000; // ₹85 Lakh
 
 export const DEFAULT_BID_SLABS = [
-  { range: "₹5 Lakh – ₹20 Lakh", increment: "₹1 Lakh" },
-  { range: "Above ₹20 Lakh – ₹50 Lakh", increment: "₹2 Lakh" },
-  { range: "Above ₹50 Lakh", increment: "₹5 Lakh" },
+  { range: "₹5 Lakh – below ₹20 Lakh", increment: "₹1 Lakh" },
+  { range: "₹20 Lakh – below ₹50 Lakh", increment: "₹2 Lakh" },
+  { range: "₹50 Lakh and above", increment: "₹5 Lakh" },
 ] as const;
 
 export function getSlabIncrement(bidAmount: number): number {
   if (bidAmount < 2_000_000) {
     return 100_000;
   }
-  if (bidAmount <= 5_000_000) {
+  if (bidAmount < 5_000_000) {
     return 200_000;
   }
   return 500_000;

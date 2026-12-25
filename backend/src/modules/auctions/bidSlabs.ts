@@ -2,7 +2,7 @@ export const DEFAULT_SLAB_FALLBACK_INCREMENT = 100_000n; // ₹1 Lakh
 export const DEFAULT_SLAB_MAX_BID_AMOUNT = 8_500_000n; // ₹85 Lakh
 
 const SLAB_1_UPPER_EXCLUSIVE = 2_000_000n; // ₹20 Lakh
-const SLAB_2_UPPER_INCLUSIVE = 5_000_000n; // ₹50 Lakh
+const SLAB_2_UPPER_EXCLUSIVE = 5_000_000n; // ₹50 Lakh
 
 const SLAB_1_INCREMENT = 100_000n; // ₹1 Lakh
 const SLAB_2_INCREMENT = 200_000n; // ₹2 Lakh
@@ -12,7 +12,7 @@ export function computeSlabIncrement(bidAmount: bigint): bigint {
   if (bidAmount < SLAB_1_UPPER_EXCLUSIVE) {
     return SLAB_1_INCREMENT;
   }
-  if (bidAmount <= SLAB_2_UPPER_INCLUSIVE) {
+  if (bidAmount < SLAB_2_UPPER_EXCLUSIVE) {
     return SLAB_2_INCREMENT;
   }
   return SLAB_3_INCREMENT;

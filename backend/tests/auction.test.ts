@@ -104,7 +104,7 @@ async function setupAuctionFixture(biddingMode: BiddingMode, timerSeconds = 30) 
   await request(app)
     .post(`/api/leagues/${leagueId}/auctions/${auctionId}/lots`)
     .set("Authorization", `Bearer ${admin.token}`)
-    .send({ addAllAvailable: true })
+    .send({ addAllAvailable: true, randomize: false })
     .expect(201);
 
   return {
@@ -493,49 +493,71 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
       .expect(201);
     expect(at22L.body.data.currentBid).toBe(2200000);
 
-    // Jump to ₹51L -> next automatic bid switches to +₹5L = ₹56L (reject ₹53L!)
+    // Jump to ₹48 Lakh (in ₹20L to below ₹50L slab -> +₹2L -> ₹50L)
     await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
       .set("Authorization", `Bearer ${owner2.token}`)
-      .send({ amount: 5100000 })
+      .send({ amount: 4800000 })
       .expect(201);
 
-    await request(app)
-      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
-      .set("Authorization", `Bearer ${owner1.token}`)
-      .send({ amount: 5300000 })
-      .expect(400);
-
-    const at56L = await request(app)
+    const at50L = await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
       .set("Authorization", `Bearer ${owner1.token}`)
       .send({})
       .expect(201);
-    expect(at56L.body.data.currentBid).toBe(5600000);
+    expect(at50L.body.data.currentBid).toBe(5000000);
+
+    // At exact ₹50L boundary, increment MUST immediately switch to +₹5L (= ₹55L); ₹52L must be rejected!
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({ amount: 5200000 })
+      .expect(400);
+
+    const at55L = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({})
+      .expect(201);
+    expect(at55L.body.data.currentBid).toBe(5500000);
+
+    const at60L = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({})
+      .expect(201);
+    expect(at60L.body.data.currentBid).toBe(6000000);
+
+    // Step to ₹80L then verify auto-increment hits ₹85L max and stops
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({ amount: 8000000 })
+      .expect(201);
 
     // Reject bid exceeding ₹85L maximum
     await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
-      .set("Authorization", `Bearer ${owner2.token}`)
+      .set("Authorization", `Bearer ${owner1.token}`)
       .send({ amount: 8600000 })
       .expect(400);
 
-    // Accept exact ₹85L max bid, then reject further bids
+    // Accept exact ₹85L max bid via automatic next-bid, then reject further bids
     const at85L = await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
-      .set("Authorization", `Bearer ${owner2.token}`)
-      .send({ amount: 8500000 })
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({})
       .expect(201);
     expect(at85L.body.data.currentBid).toBe(8500000);
-    expect(at85L.body.data.highestBidTeamId).toBe(team2Id);
+    expect(at85L.body.data.highestBidTeamId).toBe(team1Id);
 
     const afterMax = await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
-      .set("Authorization", `Bearer ${owner1.token}`)
+      .set("Authorization", `Bearer ${owner2.token}`)
       .send({});
     expect(afterMax.status).toBe(400);
     expect(afterMax.body.error.code).toBe("MAX_BID_REACHED");
-    void team1Id;
+    void team2Id;
   });
 
   it("generates locked randomized auction order excluding captains/sold/unsold and prevents duplicate concurrent Next Player calls", async () => {
@@ -590,6 +612,12 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
           { name: "Pool Player B", role: "Bowler", basePrice: 100000 },
           { name: "Pool Player C", role: "All-Rounder", basePrice: 100000 },
           { name: "Pool Player D", role: "Wicket-Keeper", basePrice: 100000 },
+          { name: "Pool Player E", role: "Batsman", basePrice: 100000 },
+          { name: "Pool Player F", role: "Bowler", basePrice: 100000 },
+          { name: "Pool Player G", role: "All-Rounder", basePrice: 100000 },
+          { name: "Pool Player H", role: "Wicket-Keeper", basePrice: 100000 },
+          { name: "Pool Player I", role: "Batsman", basePrice: 100000 },
+          { name: "Pool Player J", role: "Bowler", basePrice: 100000 },
         ],
       })
       .expect(201);
@@ -645,9 +673,12 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
       .set("Authorization", `Bearer ${admin.token}`)
       .send({})
       .expect(200);
-    expect(gen1Res.body.data.count).toBe(4);
+    expect(gen1Res.body.data.count).toBe(10);
+    const gen1PlayerIds = (
+      gen1Res.body.data.lots as Array<{ playerId: string }>
+    ).map((l) => l.playerId);
 
-    // Regenerate before start -> replaces cleanly, still exact 4 eligible non-captain players
+    // Regenerate before start -> produces a fresh randomized sequence of exact 10 eligible non-captain players
     const gen2Res = await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/generate-order`)
       .set("Authorization", `Bearer ${admin.token}`)
@@ -658,18 +689,26 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
       lotNumber: number;
       playerId: string;
     }>;
-    expect(lots).toHaveLength(4);
-    expect(lots.map((l) => l.lotNumber)).toEqual([1, 2, 3, 4]);
+    expect(lots).toHaveLength(10);
+    expect(lots.map((l) => l.lotNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
-    const expectedEligibleIds = [
+    const registrationOrderIds = [
       byName.get("Pool Player A")!,
       byName.get("Pool Player B")!,
       byName.get("Pool Player C")!,
       byName.get("Pool Player D")!,
-    ].sort();
+      byName.get("Pool Player E")!,
+      byName.get("Pool Player F")!,
+      byName.get("Pool Player G")!,
+      byName.get("Pool Player H")!,
+      byName.get("Pool Player I")!,
+      byName.get("Pool Player J")!,
+    ];
     const generatedPlayerIds = lots.map((l) => l.playerId);
-    expect([...generatedPlayerIds].sort()).toEqual(expectedEligibleIds);
-    expect(new Set(generatedPlayerIds).size).toBe(4);
+    expect([...generatedPlayerIds].sort()).toEqual([...registrationOrderIds].sort());
+    expect(new Set(generatedPlayerIds).size).toBe(10);
+    expect(generatedPlayerIds).not.toEqual(registrationOrderIds);
+    expect(generatedPlayerIds).not.toEqual(gen1PlayerIds);
     expect(generatedPlayerIds).not.toContain(byName.get("Captain One")!);
     expect(generatedPlayerIds).not.toContain(byName.get("Captain Two")!);
     expect(generatedPlayerIds).not.toContain(byName.get("Already Sold")!);
@@ -746,28 +785,53 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
       generatedPlayerIds[1]
     );
 
-    // Advance sequentially through lots #3 and #4 without repeats
+    // Sell lot #2 then advance sequentially through all remaining lots #3..#10 without repeats
     await request(app)
-      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .send({ teamId: team1Id })
+      .expect(201);
+
+    const soldLot2Res = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/sold`)
       .set("Authorization", `Bearer ${auctioneer.token}`)
       .send({ autoAdvance: true })
       .expect(200);
-
-    const stateAfterLot2 = await request(app)
-      .get(`/api/leagues/${leagueId}/auctions/${auctionId}/state`)
-      .set("Authorization", `Bearer ${auctioneer.token}`)
-      .expect(200);
-    expect(stateAfterLot2.body.data.auction.currentLot.playerId).toBe(
+    expect(soldLot2Res.body.data.state.auction.currentLot.playerId).toBe(
       generatedPlayerIds[2]
     );
 
-    const finalAdvanceRes = await request(app)
+    const nominatedPlayerIds = [
+      generatedPlayerIds[0],
+      generatedPlayerIds[1],
+      generatedPlayerIds[2],
+    ];
+
+    for (let idx = 3; idx < generatedPlayerIds.length; idx += 1) {
+      await request(app)
+        .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
+        .set("Authorization", `Bearer ${auctioneer.token}`)
+        .send({ autoAdvance: false })
+        .expect(200);
+
+      const nextRes = await request(app)
+        .post(`/api/leagues/${leagueId}/auctions/${auctionId}/next-lot`)
+        .set("Authorization", `Bearer ${auctioneer.token}`)
+        .expect(200);
+      const nominatedId = nextRes.body.data.auction.currentLot.playerId as string;
+      expect(nominatedId).toBe(generatedPlayerIds[idx]);
+      expect(nominatedPlayerIds).not.toContain(nominatedId);
+      nominatedPlayerIds.push(nominatedId);
+    }
+
+    expect(nominatedPlayerIds).toEqual(generatedPlayerIds);
+
+    // Final lot concludes the auction cleanly without repeating any sold/unsold players
+    const completeRes = await request(app)
       .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
       .set("Authorization", `Bearer ${auctioneer.token}`)
       .send({ autoAdvance: true })
       .expect(200);
-    expect(finalAdvanceRes.body.data.state.auction.currentLot.playerId).toBe(
-      generatedPlayerIds[3]
-    );
+    expect(completeRes.body.data.auctionCompleted).toBe(true);
   });
 });

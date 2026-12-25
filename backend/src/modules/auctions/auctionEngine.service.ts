@@ -12,6 +12,7 @@ import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
 import { OverrideBidInput, PlaceBidInput } from "./auctions.validation";
+import { shufflePlayersCrypto } from "./auctions.service";
 import { DEFAULT_SLAB_MAX_BID_AMOUNT, resolveBidConstraints } from "./bidSlabs";
 import {
   clearAuctionTimer,
@@ -221,7 +222,39 @@ export async function startAuction(leagueId: string, auctionId: string) {
       );
     }
 
-    const firstLot = await pickNextEligiblePendingLot(tx, auctionId);
+    let firstLot = await pickNextEligiblePendingLot(tx, auctionId);
+
+    if (!firstLot) {
+      const existingLotCount = await tx.auctionLot.count({
+        where: { auctionId },
+      });
+
+      if (existingLotCount === 0) {
+        const eligiblePlayers = await tx.player.findMany({
+          where: {
+            leagueId,
+            status: PlayerStatus.AVAILABLE,
+            captainOfTeam: { is: null },
+          },
+          orderBy: { id: "asc" },
+        });
+
+        if (eligiblePlayers.length > 0) {
+          const shuffled = shufflePlayersCrypto(eligiblePlayers);
+          await tx.auctionLot.createMany({
+            data: shuffled.map((player, index) => ({
+              auctionId,
+              playerId: player.id,
+              lotNumber: index + 1,
+              status: LotStatus.PENDING,
+              basePrice: player.basePrice,
+              currentBid: 0n,
+            })),
+          });
+          firstLot = await pickNextEligiblePendingLot(tx, auctionId);
+        }
+      }
+    }
 
     if (!firstLot) {
       throw new AppError(
