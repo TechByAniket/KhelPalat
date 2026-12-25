@@ -101,8 +101,8 @@ export function TeamDetailPage() {
           {/* Identity + Purse Overview */}
           <div className="grid gap-6 lg:grid-cols-3">
             <Card className="lg:col-span-2">
-              <CardHeader>
-                <div className="flex items-center gap-3">
+              <CardHeader className="flex-col items-start gap-3 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 items-center gap-3">
                   {team.logoUrl ? (
                     <img
                       src={team.logoUrl}
@@ -114,9 +114,9 @@ export function TeamDetailPage() {
                       {team.shortName || getInitials(team.name)}
                     </div>
                   )}
-                  <div>
-                    <CardTitle className="text-lg">{team.name}</CardTitle>
-                    <CardDescription>
+                  <div className="min-w-0">
+                    <CardTitle className="truncate text-lg">{team.name}</CardTitle>
+                    <CardDescription className="break-all sm:break-normal">
                       {team.owner
                         ? `${team.owner.name} (${team.owner.email})`
                         : "Owner not assigned"}
@@ -189,22 +189,22 @@ export function TeamDetailPage() {
                     }}
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-3 pt-2">
-                  <div>
+                <div className="grid grid-cols-1 gap-2.5 pt-2 sm:grid-cols-3 sm:gap-3">
+                  <div className="flex items-center justify-between gap-2 sm:block">
                     <div className="text-[11px] text-kp-text-muted">Initial Purse</div>
-                    <div className="text-base font-bold tabular-nums">
+                    <div className="text-sm font-bold tabular-nums sm:text-base">
                       <CurrencyAmount amount={team.initialPurse} />
                     </div>
                   </div>
-                  <div>
+                  <div className="flex items-center justify-between gap-2 sm:block">
                     <div className="text-[11px] text-kp-text-muted">Spent</div>
-                    <div className="text-base font-bold text-kp-amber tabular-nums">
+                    <div className="text-sm font-bold text-kp-amber tabular-nums sm:text-base">
                       <CurrencyAmount amount={spentPurse} />
                     </div>
                   </div>
-                  <div>
+                  <div className="flex items-center justify-between gap-2 sm:block">
                     <div className="text-[11px] text-kp-text-muted">Remaining</div>
-                    <div className="text-base font-bold text-kp-emerald tabular-nums">
+                    <div className="text-sm font-bold text-kp-emerald tabular-nums sm:text-base">
                       <CurrencyAmount amount={team.remainingPurse} />
                     </div>
                   </div>
