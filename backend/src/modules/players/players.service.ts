@@ -80,6 +80,7 @@ export async function listPlayers(leagueId: string, query: ListPlayersQuery) {
             id: true,
             name: true,
             shortName: true,
+            logoUrl: true,
           },
         },
         captainOfTeam: {
@@ -87,6 +88,7 @@ export async function listPlayers(leagueId: string, query: ListPlayersQuery) {
             id: true,
             name: true,
             shortName: true,
+            logoUrl: true,
           },
         },
       },
@@ -143,6 +145,7 @@ export async function getPlayerById(leagueId: string, playerId: string) {
           id: true,
           name: true,
           shortName: true,
+          logoUrl: true,
         },
       },
       captainOfTeam: {
@@ -150,6 +153,7 @@ export async function getPlayerById(leagueId: string, playerId: string) {
           id: true,
           name: true,
           shortName: true,
+          logoUrl: true,
         },
       },
       auctionLots: {

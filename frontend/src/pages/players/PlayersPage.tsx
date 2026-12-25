@@ -618,17 +618,16 @@ export function PlayersPage() {
                             >
                               {player.name}
                             </button>
-                            {player.captainOfTeam && (
-                              <p className="text-[11px] text-kp-amber">
-                                Captain · {player.captainOfTeam.name} (Excluded from auction)
-                              </p>
-                            )}
-                            {player.soldToTeam && (
-                              <p className="text-[11px] text-kp-emerald">
-                                Sold to {player.soldToTeam.name} (
-                                {formatCompactCurrency(player.soldPrice)})
-                              </p>
-                            )}
+                            {(() => {
+                              const assignedTeam =
+                                player.captainOfTeam ?? player.soldToTeam;
+                              if (!assignedTeam) return null;
+                              return (
+                                <p className="text-[11px] font-medium text-kp-emerald">
+                                  {assignedTeam.name}
+                                </p>
+                              );
+                            })()}
                           </div>
                         </div>
                       </TableCell>
@@ -856,11 +855,71 @@ export function PlayersPage() {
       >
         {detailQuery.isLoading || !detailPlayer ? (
           <div className="space-y-3">
-            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-28 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Prominent Player Photo + Assigned Team (if any) */}
+            {(() => {
+              const assignedTeam =
+                detailPlayer.captainOfTeam ?? detailPlayer.soldToTeam ?? null;
+              return (
+                <div className="flex flex-col gap-4 rounded-xl border border-kp-border bg-kp-surface-muted p-4 sm:flex-row sm:items-center">
+                  {detailPlayer.imageUrl ? (
+                    <img
+                      src={detailPlayer.imageUrl}
+                      alt={detailPlayer.name}
+                      className="h-28 w-24 shrink-0 rounded-2xl border border-kp-border-strong bg-kp-surface-elevated object-cover object-top sm:h-32 sm:w-28"
+                    />
+                  ) : (
+                    <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-2xl border border-kp-border-strong bg-kp-surface-elevated text-2xl font-bold text-kp-text-secondary sm:h-32 sm:w-28">
+                      {getInitials(detailPlayer.name)}
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-lg font-bold tracking-tight text-kp-text">
+                        {detailPlayer.name}
+                      </span>
+                      {detailPlayer.captainOfTeam ? (
+                        <Badge variant="paused">CAPTAIN</Badge>
+                      ) : (
+                        <Badge variant={statusBadgeVariant(detailPlayer.status)}>
+                          {detailPlayer.status}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-kp-text-secondary">
+                      {detailPlayer.role}
+                      {detailPlayer.category ? ` · ${detailPlayer.category}` : ""}
+                    </p>
+
+                    {assignedTeam && (
+                      <div className="flex items-center gap-2.5 pt-0.5">
+                        {assignedTeam.logoUrl ? (
+                          <img
+                            src={assignedTeam.logoUrl}
+                            alt={assignedTeam.name}
+                            className="h-7 w-7 shrink-0 object-contain"
+                          />
+                        ) : (
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-kp-emerald/30 bg-kp-emerald-bg text-[10px] font-bold text-kp-emerald">
+                            {assignedTeam.shortName || getInitials(assignedTeam.name)}
+                          </div>
+                        )}
+                        <span className="truncate text-sm font-semibold text-kp-emerald">
+                          {assignedTeam.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex items-center justify-between rounded-xl border border-kp-border bg-kp-surface-muted p-4">
               <div>
                 <div className="text-xs text-kp-text-muted">Base Price</div>
@@ -868,19 +927,13 @@ export function PlayersPage() {
                   {formatCurrency(detailPlayer.basePrice)}
                 </div>
               </div>
-              {detailPlayer.soldToTeam ? (
+              {detailPlayer.soldToTeam && detailPlayer.soldPrice != null && (
                 <div className="text-right">
-                  <div className="text-xs text-kp-emerald">
-                    Acquired by {detailPlayer.soldToTeam.name}
-                  </div>
+                  <div className="text-xs text-kp-text-muted">Sold Price</div>
                   <div className="text-lg font-bold text-kp-emerald tabular-nums">
                     {formatCurrency(detailPlayer.soldPrice)}
                   </div>
                 </div>
-              ) : (
-                <Badge variant={statusBadgeVariant(detailPlayer.status)}>
-                  {detailPlayer.status}
-                </Badge>
               )}
             </div>
 

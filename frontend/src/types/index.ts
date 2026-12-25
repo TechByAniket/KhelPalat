@@ -77,8 +77,8 @@ export interface Player {
   basePrice: number;
   soldPrice?: number | null;
   soldToTeamId?: string | null;
-  soldToTeam?: Pick<Team, "id" | "name" | "shortName"> | null;
-  captainOfTeam?: Pick<Team, "id" | "name" | "shortName"> | null;
+  soldToTeam?: Pick<Team, "id" | "name" | "shortName" | "logoUrl"> | null;
+  captainOfTeam?: Pick<Team, "id" | "name" | "shortName" | "logoUrl"> | null;
   statistics?: Record<string, string | number | boolean | null> | null;
   imageUrl?: string | null;
   status: PlayerStatus;
