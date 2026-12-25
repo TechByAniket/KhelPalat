@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Crown, Pencil, Plus, Search, Shield, Trash2 } from "lucide-react";
+import { ArrowRight, Crown, Eye, Pencil, Plus, Search, Shield, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AppShell } from "@/components/layout/AppShell";
 import { AssignCaptainDialog } from "@/components/teams/AssignCaptainDialog";
+import { TeamSquadRevealModal } from "@/components/teams/TeamSquadRevealModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -51,6 +52,10 @@ export function TeamsPage() {
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [deletingTeam, setDeletingTeam] = useState<Team | null>(null);
   const [captainTeam, setCaptainTeam] = useState<Team | null>(null);
+  const [revealState, setRevealState] = useState<{
+    team: Team;
+    sessionKey: number;
+  } | null>(null);
   const [formLeagueId, setFormLeagueId] = useState<string>("");
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
@@ -373,7 +378,19 @@ export function TeamsPage() {
                     </div>
 
                     <div className="flex items-center justify-between gap-2 border-t border-kp-border pt-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            setRevealState((prev) => ({
+                              team,
+                              sessionKey: (prev?.sessionKey ?? 0) + 1,
+                            }))
+                          }
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          View Team
+                        </Button>
                         <Link to={`/teams/${team.id}`}>
                           <Button size="sm" variant="outline">
                             Details <ArrowRight className="h-3.5 w-3.5" />
@@ -571,6 +588,17 @@ export function TeamsPage() {
           onClose={() => setCaptainTeam(null)}
         />
       )}
+
+      <TeamSquadRevealModal
+        key={
+          revealState
+            ? `${revealState.team.id}-${revealState.sessionKey}`
+            : "closed"
+        }
+        team={revealState?.team ?? null}
+        open={Boolean(revealState)}
+        onClose={() => setRevealState(null)}
+      />
     </AppShell>
   );
 }

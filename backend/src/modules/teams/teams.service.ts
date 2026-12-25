@@ -281,6 +281,7 @@ export async function listLeagueTeams(leagueId: string) {
           name: true,
           role: true,
           category: true,
+          imageUrl: true,
           basePrice: true,
           soldPrice: true,
         },
