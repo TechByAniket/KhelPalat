@@ -236,7 +236,6 @@ export async function startAuction(leagueId: string, auctionId: string) {
             status: PlayerStatus.AVAILABLE,
             captainOfTeam: { is: null },
           },
-          orderBy: { id: "asc" },
         });
 
         if (eligiblePlayers.length > 0) {
@@ -1318,7 +1317,7 @@ export async function reauctionUnsoldPlayers(
       });
       const busyPlayerIds = new Set(activeOrPending.map((l) => l.playerId));
 
-      const unsoldPlayers = await tx.player.findMany({
+      const foundUnsold = await tx.player.findMany({
         where: {
           leagueId,
           status: PlayerStatus.UNSOLD,
@@ -1326,8 +1325,8 @@ export async function reauctionUnsoldPlayers(
           ...(playerIds ? { id: { in: playerIds } } : {}),
           id: { notIn: Array.from(busyPlayerIds) },
         },
-        orderBy: { name: "asc" },
       });
+      const unsoldPlayers = shufflePlayersCrypto(foundUnsold);
 
       if (unsoldPlayers.length === 0) {
         throw new AppError(

@@ -305,7 +305,6 @@ export async function addPlayersToAuction(
         captainOfTeam: { is: null },
         id: { notIn: Array.from(queuedPlayerIds) },
       },
-      orderBy: [{ category: "asc" }, { name: "asc" }],
     });
     playersToAdd = input.randomize !== false ? shufflePlayersCrypto(found) : found;
   } else {
@@ -356,6 +355,9 @@ export async function addPlayersToAuction(
         );
       }
       playersToAdd.push(player);
+    }
+    if (input.randomize !== false && playersToAdd.length > 1) {
+      playersToAdd = shufflePlayersCrypto(playersToAdd);
     }
   }
 
@@ -453,7 +455,6 @@ export async function generateRandomizedAuctionOrder(
           status: PlayerStatus.AVAILABLE,
           captainOfTeam: { is: null },
         },
-        orderBy: { id: "asc" },
       });
 
       if (eligiblePlayers.length === 0) {

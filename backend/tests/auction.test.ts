@@ -834,4 +834,138 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
       .expect(200);
     expect(completeRes.body.data.auctionCompleted).toBe(true);
   });
+
+  it("shuffles 18 alphabetically registered players randomly, persists DB sequence, and nominates strictly in saved random order on Next Player", async () => {
+    const admin = await registerTestUser(app, {
+      name: "Seq Admin",
+      email: "seqadmin@auction.test",
+      role: UserRole.ADMIN,
+    });
+    const auctioneer = await registerTestUser(app, {
+      name: "Seq Auctioneer",
+      email: "seqauc@auction.test",
+      role: UserRole.AUCTIONEER,
+    });
+
+    const leagueRes = await request(app)
+      .post("/api/leagues")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Alphabetical Rejection League", season: "2026" })
+      .expect(201);
+    const leagueId = leagueRes.body.data.league.id as string;
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/members`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ userId: auctioneer.user.id, role: LeagueRole.AUCTIONEER })
+      .expect(201);
+
+    const team1Res = await request(app)
+      .post(`/api/leagues/${leagueId}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Deccan Chargers", shortName: "DC", initialPurse: 5000000 })
+      .expect(201);
+    const team1Id = team1Res.body.data.team.id as string;
+
+    const alphabeticalNames = Array.from({ length: 18 }, (_, i) => {
+      const code = String.fromCharCode(65 + i); // A .. R
+      return `Alpha Player ${code}`;
+    });
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/players/bulk`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        players: [
+          { name: "Captain Alpha", role: "Batsman", basePrice: 200000 },
+          ...alphabeticalNames.map((name) => ({
+            name,
+            role: "All-Rounder",
+            basePrice: 100000,
+          })),
+        ],
+      })
+      .expect(201);
+
+    const playersListRes = await request(app)
+      .get(`/api/leagues/${leagueId}/players`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(200);
+    const captainRow = (
+      playersListRes.body.data.players as Array<{ id: string; name: string }>
+    ).find((p) => p.name === "Captain Alpha")!;
+
+    await request(app)
+      .put(`/api/leagues/${leagueId}/teams/${team1Id}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: captainRow.id })
+      .expect(200);
+
+    const auctionRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "18-Player Randomization Auction",
+        biddingMode: BiddingMode.AUCTIONEER,
+        bidIncrement: 50000,
+        timerSeconds: 0,
+        extensionSeconds: 0,
+      })
+      .expect(201);
+    const auctionId = auctionRes.body.data.auction.id as string;
+
+    // 1. Generate randomized auction order on backend
+    const genRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/generate-order`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({})
+      .expect(200);
+
+    const generatedNames = (
+      genRes.body.data.lots as Array<{ player: { name: string } }>
+    ).map((l) => l.player.name);
+
+    // 2. Verify generated sequence differs from alphabetical order, excludes captain, and has no duplicates
+    console.log("Generated 18-player randomized order:", JSON.stringify(generatedNames));
+    expect(generatedNames).toHaveLength(18);
+    expect(new Set(generatedNames).size).toBe(18);
+    expect(generatedNames).not.toEqual(alphabeticalNames);
+    expect(generatedNames).not.toContain("Captain Alpha");
+
+    // 3. Verify database rows match the API-generated sequence
+    const dbLots = await prisma.auctionLot.findMany({
+      where: { auctionId },
+      include: { player: { select: { name: true } } },
+      orderBy: { lotNumber: "asc" },
+    });
+    expect(dbLots.map((l) => l.player.name)).toEqual(generatedNames);
+
+    // 4. Start auction & repeatedly call Next Player, verifying actual nomination sequence matches saved sequence 1-for-1
+    const startRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/start`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .expect(200);
+
+    const nominatedNames: string[] = [
+      startRes.body.data.auction.currentLot.player.name as string,
+    ];
+
+    for (let idx = 1; idx < generatedNames.length; idx += 1) {
+      await request(app)
+        .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
+        .set("Authorization", `Bearer ${auctioneer.token}`)
+        .send({ autoAdvance: false })
+        .expect(200);
+
+      const nextRes = await request(app)
+        .post(`/api/leagues/${leagueId}/auctions/${auctionId}/next-lot`)
+        .set("Authorization", `Bearer ${auctioneer.token}`)
+        .expect(200);
+
+      nominatedNames.push(nextRes.body.data.auction.currentLot.player.name as string);
+    }
+
+    expect(nominatedNames).toEqual(generatedNames);
+    expect(nominatedNames).not.toContain("Captain Alpha");
+  });
 });
