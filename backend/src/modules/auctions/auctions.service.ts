@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { AuctionStatus, LotStatus, PlayerStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
@@ -236,6 +237,15 @@ export async function deleteAuction(leagueId: string, auctionId: string) {
   });
 }
 
+function shufflePlayersCrypto<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(0, i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export async function listAuctionLots(leagueId: string, auctionId: string) {
   const auction = await prisma.auction.findFirst({
     where: { id: auctionId, leagueId },
@@ -288,7 +298,7 @@ export async function addPlayersToAuction(
 
   let playersToAdd;
   if (input.addAllAvailable) {
-    playersToAdd = await prisma.player.findMany({
+    const found = await prisma.player.findMany({
       where: {
         leagueId,
         status: { in: [PlayerStatus.AVAILABLE, PlayerStatus.UNSOLD] },
@@ -297,6 +307,7 @@ export async function addPlayersToAuction(
       },
       orderBy: [{ category: "asc" }, { name: "asc" }],
     });
+    playersToAdd = input.randomize ? shufflePlayersCrypto(found) : found;
   } else {
     const requestedIds = Array.from(new Set(input.playerIds ?? []));
     const foundPlayers = await prisma.player.findMany({
@@ -388,6 +399,102 @@ export async function addPlayersToAuction(
   return serializeJson(createdLots);
 }
 
+export async function generateRandomizedAuctionOrder(
+  leagueId: string,
+  auctionId: string
+) {
+  const result = await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM auctions
+        WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid
+        FOR UPDATE
+      `;
+
+      const auction = await tx.auction.findFirst({
+        where: { id: auctionId, leagueId },
+        select: { id: true, status: true, startedAt: true },
+      });
+
+      if (!auction) {
+        throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+      }
+
+      if (auction.status !== AuctionStatus.DRAFT || auction.startedAt !== null) {
+        throw new AppError(
+          "Auction order is locked once the auction has started",
+          400,
+          "AUCTION_ORDER_LOCKED"
+        );
+      }
+
+      const nonPendingCount = await tx.auctionLot.count({
+        where: {
+          auctionId,
+          status: { not: LotStatus.PENDING },
+        },
+      });
+
+      if (nonPendingCount > 0) {
+        throw new AppError(
+          "Auction order is locked after the first player has been nominated",
+          400,
+          "AUCTION_ORDER_LOCKED"
+        );
+      }
+
+      await tx.auctionLot.deleteMany({
+        where: { auctionId, status: LotStatus.PENDING },
+      });
+
+      const eligiblePlayers = await tx.player.findMany({
+        where: {
+          leagueId,
+          status: PlayerStatus.AVAILABLE,
+          captainOfTeam: { is: null },
+        },
+        orderBy: { id: "asc" },
+      });
+
+      if (eligiblePlayers.length === 0) {
+        throw new AppError(
+          "No eligible unassigned players available to generate an auction order",
+          400,
+          "NO_ELIGIBLE_PLAYERS"
+        );
+      }
+
+      const shuffled = shufflePlayersCrypto(eligiblePlayers);
+
+      await tx.auctionLot.createMany({
+        data: shuffled.map((player, index) => ({
+          auctionId,
+          playerId: player.id,
+          lotNumber: index + 1,
+          status: LotStatus.PENDING,
+          basePrice: player.basePrice,
+          currentBid: 0n,
+        })),
+      });
+
+      const createdLots = await tx.auctionLot.findMany({
+        where: { auctionId },
+        include: lotDetailInclude,
+        orderBy: { lotNumber: "asc" },
+      });
+
+      return {
+        lots: createdLots,
+        count: createdLots.length,
+        orderLocked: false,
+      };
+    },
+    { timeout: 15000 }
+  );
+
+  return serializeJson(result);
+}
+
 export async function reorderAuctionLots(
   leagueId: string,
   auctionId: string,
@@ -395,11 +502,19 @@ export async function reorderAuctionLots(
 ) {
   const auction = await prisma.auction.findFirst({
     where: { id: auctionId, leagueId },
-    select: { id: true },
+    select: { id: true, status: true, startedAt: true },
   });
 
   if (!auction) {
     throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
+  }
+
+  if (auction.status !== AuctionStatus.DRAFT || auction.startedAt !== null) {
+    throw new AppError(
+      "Auction order is locked once the auction has started",
+      400,
+      "AUCTION_ORDER_LOCKED"
+    );
   }
 
   const uniqueLotIds = new Set(lotIds);
@@ -411,6 +526,14 @@ export async function reorderAuctionLots(
     where: { auctionId },
     orderBy: { lotNumber: "asc" },
   });
+
+  if (allLots.some((l) => l.status !== LotStatus.PENDING)) {
+    throw new AppError(
+      "Auction order is locked after the first player has been nominated",
+      400,
+      "AUCTION_ORDER_LOCKED"
+    );
+  }
 
   const pendingLots = allLots.filter((l) => l.status === LotStatus.PENDING);
   if (pendingLots.length !== lotIds.length) {
@@ -477,11 +600,23 @@ export async function removeAuctionLot(
       auctionId,
       auction: { leagueId },
     },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      auction: { select: { status: true, startedAt: true } },
+    },
   });
 
   if (!lot) {
     throw new AppError("Auction lot not found", 404, "LOT_NOT_FOUND");
+  }
+
+  if (lot.auction.status !== AuctionStatus.DRAFT || lot.auction.startedAt !== null) {
+    throw new AppError(
+      "Auction order is locked once the auction has started",
+      400,
+      "AUCTION_ORDER_LOCKED"
+    );
   }
 
   if (lot.status !== LotStatus.PENDING) {

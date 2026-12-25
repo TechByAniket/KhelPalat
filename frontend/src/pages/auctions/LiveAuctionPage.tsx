@@ -341,7 +341,7 @@ export function LiveAuctionPage() {
                     onClick={() => void runLifecycleAction("next-lot")}
                   >
                     <SkipForward className="h-3.5 w-3.5" />
-                    Next Lot
+                    Next Player
                   </Button>
                 )}
                 {auction.status !== "COMPLETED" && auction.timerSeconds > 0 && (

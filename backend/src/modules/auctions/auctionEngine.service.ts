@@ -126,6 +126,71 @@ export async function getLiveAuctionState(leagueId: string, auctionId: string) {
   });
 }
 
+interface LockedPendingLotRow {
+  id: string;
+  playerId: string;
+  lotNumber: number;
+  playerStatus: PlayerStatus;
+  isCaptain: boolean;
+  alreadyAuctionedInAuction: boolean;
+}
+
+async function pickNextEligiblePendingLot(
+  tx: Prisma.TransactionClient,
+  auctionId: string
+): Promise<{ id: string; playerId: string } | null> {
+  const pendingRows = await tx.$queryRaw<LockedPendingLotRow[]>`
+    SELECT
+      al.id,
+      al.player_id AS "playerId",
+      al.lot_number AS "lotNumber",
+      p.status AS "playerStatus",
+      (t_cap.id IS NOT NULL) AS "isCaptain",
+      EXISTS (
+        SELECT 1 FROM auction_lots other
+        WHERE other.auction_id = al.auction_id
+          AND other.player_id = al.player_id
+          AND other.id <> al.id
+          AND other.status IN ('ACTIVE', 'SOLD')
+      ) AS "alreadyAuctionedInAuction"
+    FROM auction_lots al
+    INNER JOIN players p ON p.id = al.player_id
+    LEFT JOIN teams t_cap ON t_cap.captain_id = p.id
+    WHERE al.auction_id = ${auctionId}::uuid
+      AND al.status = 'PENDING'
+    ORDER BY al.lot_number ASC
+    FOR UPDATE OF al
+  `;
+
+  const staleIds: string[] = [];
+  let chosen: { id: string; playerId: string } | null = null;
+
+  for (const row of pendingRows) {
+    const ineligible =
+      row.isCaptain ||
+      row.playerStatus === PlayerStatus.SOLD ||
+      row.playerStatus === PlayerStatus.IN_AUCTION ||
+      row.alreadyAuctionedInAuction;
+
+    if (ineligible) {
+      staleIds.push(row.id);
+      continue;
+    }
+
+    chosen = { id: row.id, playerId: row.playerId };
+    break;
+  }
+
+  if (staleIds.length > 0) {
+    await tx.auctionLot.updateMany({
+      where: { id: { in: staleIds } },
+      data: { status: LotStatus.SKIPPED },
+    });
+  }
+
+  return chosen;
+}
+
 export async function startAuction(leagueId: string, auctionId: string) {
   const scheduled = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
@@ -156,14 +221,11 @@ export async function startAuction(leagueId: string, auctionId: string) {
       );
     }
 
-    const firstLot = await tx.auctionLot.findFirst({
-      where: { auctionId, status: LotStatus.PENDING },
-      orderBy: { lotNumber: "asc" },
-    });
+    const firstLot = await pickNextEligiblePendingLot(tx, auctionId);
 
     if (!firstLot) {
       throw new AppError(
-        "Cannot start auction without at least one pending player lot",
+        "Cannot start auction without at least one pending eligible player lot",
         400,
         "NO_PENDING_LOTS"
       );
@@ -354,24 +416,20 @@ export async function activateNextLot(leagueId: string, auctionId: string) {
       );
     }
 
-    if (auction.currentLotId) {
-      const current = await tx.auctionLot.findUnique({
-        where: { id: auction.currentLotId },
-        select: { status: true },
-      });
-      if (current?.status === LotStatus.ACTIVE) {
-        throw new AppError(
-          "Current lot is still active; finalize it before advancing",
-          400,
-          "ACTIVE_LOT_EXISTS"
-        );
-      }
+    const existingActiveLot = await tx.auctionLot.findFirst({
+      where: { auctionId, status: LotStatus.ACTIVE },
+      select: { id: true },
+    });
+
+    if (existingActiveLot) {
+      throw new AppError(
+        "Current lot is still active; finalize it before advancing",
+        400,
+        "ACTIVE_LOT_EXISTS"
+      );
     }
 
-    const nextLot = await tx.auctionLot.findFirst({
-      where: { auctionId, status: LotStatus.PENDING },
-      orderBy: { lotNumber: "asc" },
-    });
+    const nextLot = await pickNextEligiblePendingLot(tx, auctionId);
 
     if (!nextLot) {
       await tx.auction.update({
@@ -1105,10 +1163,7 @@ export async function finalizeCurrentLot(
       let auctionCompleted = false;
 
       if (autoAdvance) {
-        const nextLot = await tx.auctionLot.findFirst({
-          where: { auctionId, status: LotStatus.PENDING },
-          orderBy: { lotNumber: "asc" },
-        });
+        const nextLot = await pickNextEligiblePendingLot(tx, auctionId);
 
         if (nextLot) {
           nextLotId = nextLot.id;

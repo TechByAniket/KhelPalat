@@ -6,9 +6,11 @@ import {
   ArrowLeft,
   ArrowUp,
   ListPlus,
+  Lock,
   Monitor,
   Play,
   RotateCcw,
+  Shuffle,
   Trash2,
 } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -90,6 +92,21 @@ export function AuctionConfigPage() {
     [lots]
   );
 
+  const orderLocked = Boolean(
+    auction &&
+      (auction.status !== "DRAFT" ||
+        auction.startedAt ||
+        lots.some((l) => l.status !== "PENDING"))
+  );
+
+  const availableOrderCount = useMemo(
+    () =>
+      (playersQuery.data?.players ?? []).filter(
+        (p) => p.status === "AVAILABLE" && !p.captainOfTeam
+      ).length,
+    [playersQuery.data]
+  );
+
   const queuedPlayerIds = useMemo(
     () =>
       new Set(
@@ -168,6 +185,25 @@ export function AuctionConfigPage() {
     },
     onError: (err) => {
       toast.error(err instanceof ApiError ? err.message : "Failed to save config");
+    },
+  });
+
+  const generateOrderMutation = useMutation({
+    mutationFn: () =>
+      api.post<{ count: number }>(
+        `/leagues/${activeLeagueId}/auctions/${auctionId}/generate-order`,
+        {}
+      ),
+    onSuccess: async (data) => {
+      await refreshAuction();
+      toast.success(
+        `Randomized auction order generated for ${data.count} eligible players`
+      );
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiError ? err.message : "Failed to generate auction order"
+      );
     },
   });
 
@@ -385,11 +421,21 @@ export function AuctionConfigPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-[16px] font-semibold tracking-tight text-kp-text">
-                  Auction Player Queue ({lots.length} lots)
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-[16px] font-semibold tracking-tight text-kp-text">
+                    Auction Player Queue ({lots.length} lots)
+                  </h2>
+                  {orderLocked && (
+                    <Badge variant="paused">
+                      <Lock className="h-3 w-3" />
+                      Order Locked
+                    </Badge>
+                  )}
+                </div>
                 <p className="text-xs text-kp-text-secondary">
-                  Players are auctioned sequentially by lot number.
+                  {orderLocked
+                    ? "Auction order is locked once bidding begins to preserve the live sequence."
+                    : "Generate a randomized auction order excluding team captains, then preview or adjust before starting."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -405,9 +451,19 @@ export function AuctionConfigPage() {
                   </Button>
                 )}
                 <Button
+                  size="sm"
+                  disabled={orderLocked || availableOrderCount === 0}
+                  loading={generateOrderMutation.isPending}
+                  onClick={() => generateOrderMutation.mutate()}
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  {lots.length > 0 ? "Regenerate Random Order" : "Generate Auction Order"}
+                </Button>
+                <Button
                   variant="secondary"
                   size="sm"
                   disabled={
+                    orderLocked ||
                     eligiblePlayers.length === 0 ||
                     auction.status === "COMPLETED"
                   }
@@ -417,8 +473,10 @@ export function AuctionConfigPage() {
                   Add All Available ({eligiblePlayers.length})
                 </Button>
                 <Button
+                  variant="outline"
                   size="sm"
                   disabled={
+                    orderLocked ||
                     eligiblePlayers.length === 0 ||
                     auction.status === "COMPLETED"
                   }
@@ -484,7 +542,7 @@ export function AuctionConfigPage() {
                             </Badge>
                           </TableCell>
                           <TableCell numeric>
-                            {lot.status === "PENDING" ? (
+                            {lot.status === "PENDING" && !orderLocked ? (
                               <div className="inline-flex items-center gap-1">
                                 <Button
                                   size="icon"

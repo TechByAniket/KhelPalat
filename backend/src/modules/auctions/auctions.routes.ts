@@ -11,6 +11,7 @@ import {
   createAuctionHandler,
   deleteAuctionHandler,
   finalizeLotHandler,
+  generateAuctionOrderHandler,
   getAuctionByIdHandler,
   getLiveAuctionStateHandler,
   listAuctionBidsHandler,
@@ -113,6 +114,13 @@ auctionsRouter.post(
   requireLeagueRole([LeagueRole.ADMIN]),
   validateBody(addAuctionLotsSchema),
   addPlayersToAuctionHandler
+);
+
+auctionsRouter.post(
+  "/:auctionId/generate-order",
+  validateParams(leagueAuctionParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  generateAuctionOrderHandler
 );
 
 auctionsRouter.patch(

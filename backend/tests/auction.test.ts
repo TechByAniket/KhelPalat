@@ -537,4 +537,237 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
     expect(afterMax.body.error.code).toBe("MAX_BID_REACHED");
     void team1Id;
   });
+
+  it("generates locked randomized auction order excluding captains/sold/unsold and prevents duplicate concurrent Next Player calls", async () => {
+    const admin = await registerTestUser(app, {
+      name: "Random Order Admin",
+      email: "randadmin@auction.test",
+      role: UserRole.ADMIN,
+    });
+    const auctioneer = await registerTestUser(app, {
+      name: "Random Order Auctioneer",
+      email: "randauc@auction.test",
+      role: UserRole.AUCTIONEER,
+    });
+
+    const leagueRes = await request(app)
+      .post("/api/leagues")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Random Queue Premier League", season: "2026" })
+      .expect(201);
+    const leagueId = leagueRes.body.data.league.id as string;
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/members`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ userId: auctioneer.user.id, role: LeagueRole.AUCTIONEER })
+      .expect(201);
+
+    const team1Res = await request(app)
+      .post(`/api/leagues/${leagueId}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Sunrisers", shortName: "SRH", initialPurse: 1000000 })
+      .expect(201);
+    const team1Id = team1Res.body.data.team.id as string;
+
+    const team2Res = await request(app)
+      .post(`/api/leagues/${leagueId}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Challengers", shortName: "RCB", initialPurse: 1000000 })
+      .expect(201);
+    const team2Id = team2Res.body.data.team.id as string;
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/players/bulk`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        players: [
+          { name: "Captain One", role: "Batsman", basePrice: 200000 },
+          { name: "Captain Two", role: "Bowler", basePrice: 200000 },
+          { name: "Already Sold", role: "Batsman", basePrice: 100000 },
+          { name: "Already Unsold", role: "Bowler", basePrice: 100000 },
+          { name: "Pool Player A", role: "Batsman", basePrice: 100000 },
+          { name: "Pool Player B", role: "Bowler", basePrice: 100000 },
+          { name: "Pool Player C", role: "All-Rounder", basePrice: 100000 },
+          { name: "Pool Player D", role: "Wicket-Keeper", basePrice: 100000 },
+        ],
+      })
+      .expect(201);
+
+    const allPlayersRes = await request(app)
+      .get(`/api/leagues/${leagueId}/players`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(200);
+    const allPlayers = allPlayersRes.body.data.players as Array<{
+      id: string;
+      name: string;
+    }>;
+    const byName = new Map(allPlayers.map((p) => [p.name, p.id]));
+
+    // Assign two team captains
+    await request(app)
+      .put(`/api/leagues/${leagueId}/teams/${team1Id}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: byName.get("Captain One") })
+      .expect(200);
+    await request(app)
+      .put(`/api/leagues/${leagueId}/teams/${team2Id}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: byName.get("Captain Two") })
+      .expect(200);
+
+    // Mark one player already SOLD and one already UNSOLD
+    await prisma.player.update({
+      where: { id: byName.get("Already Sold")! },
+      data: { status: PlayerStatus.SOLD, soldToTeamId: team1Id, soldPrice: 100000n },
+    });
+    await prisma.player.update({
+      where: { id: byName.get("Already Unsold")! },
+      data: { status: PlayerStatus.UNSOLD },
+    });
+
+    const auctionRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Randomized Season Auction",
+        biddingMode: BiddingMode.AUCTIONEER,
+        bidIncrement: 50000,
+        timerSeconds: 0,
+        extensionSeconds: 0,
+      })
+      .expect(201);
+    const auctionId = auctionRes.body.data.auction.id as string;
+
+    // Generate randomized order (round 1)
+    const gen1Res = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/generate-order`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({})
+      .expect(200);
+    expect(gen1Res.body.data.count).toBe(4);
+
+    // Regenerate before start -> replaces cleanly, still exact 4 eligible non-captain players
+    const gen2Res = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/generate-order`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({})
+      .expect(200);
+    const lots = gen2Res.body.data.lots as Array<{
+      id: string;
+      lotNumber: number;
+      playerId: string;
+    }>;
+    expect(lots).toHaveLength(4);
+    expect(lots.map((l) => l.lotNumber)).toEqual([1, 2, 3, 4]);
+
+    const expectedEligibleIds = [
+      byName.get("Pool Player A")!,
+      byName.get("Pool Player B")!,
+      byName.get("Pool Player C")!,
+      byName.get("Pool Player D")!,
+    ].sort();
+    const generatedPlayerIds = lots.map((l) => l.playerId);
+    expect([...generatedPlayerIds].sort()).toEqual(expectedEligibleIds);
+    expect(new Set(generatedPlayerIds).size).toBe(4);
+    expect(generatedPlayerIds).not.toContain(byName.get("Captain One")!);
+    expect(generatedPlayerIds).not.toContain(byName.get("Captain Two")!);
+    expect(generatedPlayerIds).not.toContain(byName.get("Already Sold")!);
+    expect(generatedPlayerIds).not.toContain(byName.get("Already Unsold")!);
+
+    // Persisted order survives refetch ("page refresh")
+    const fetchedAuctionRes = await request(app)
+      .get(`/api/leagues/${leagueId}/auctions/${auctionId}`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .expect(200);
+    const persistedIds = (
+      fetchedAuctionRes.body.data.auction.lots as Array<{ playerId: string }>
+    ).map((l) => l.playerId);
+    expect(persistedIds).toEqual(generatedPlayerIds);
+
+    // Start auction -> nominates lot #1
+    const startRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/start`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .expect(200);
+    expect(startRes.body.data.auction.currentLot.playerId).toBe(generatedPlayerIds[0]);
+
+    // Order is now locked (regenerate, reorder, and lot deletion all rejected)
+    const regenLockedRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/generate-order`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({})
+      .expect(400);
+    expect(regenLockedRes.body.error.code).toBe("AUCTION_ORDER_LOCKED");
+
+    const reorderLockedRes = await request(app)
+      .patch(`/api/leagues/${leagueId}/auctions/${auctionId}/lots/reorder`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ lotIds: [lots[3].id, lots[2].id, lots[1].id] })
+      .expect(400);
+    expect(reorderLockedRes.body.error.code).toBe("AUCTION_ORDER_LOCKED");
+
+    await request(app)
+      .delete(`/api/leagues/${leagueId}/auctions/${auctionId}/lots/${lots[1].id}`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(400);
+
+    // Pause and resume preserves current lot and remaining order
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/pause`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .expect(200);
+    const resumeRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/resume`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .expect(200);
+    expect(resumeRes.body.data.auction.currentLot.playerId).toBe(generatedPlayerIds[0]);
+
+    // Finalize lot #1 without autoAdvance, then race two concurrent Next Player requests
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .send({ autoAdvance: false })
+      .expect(200);
+
+    const [next1, next2] = await Promise.all([
+      request(app)
+        .post(`/api/leagues/${leagueId}/auctions/${auctionId}/next-lot`)
+        .set("Authorization", `Bearer ${auctioneer.token}`),
+      request(app)
+        .post(`/api/leagues/${leagueId}/auctions/${auctionId}/next-lot`)
+        .set("Authorization", `Bearer ${auctioneer.token}`),
+    ]);
+
+    const nextStatuses = [next1.status, next2.status].sort((a, b) => a - b);
+    expect(nextStatuses).toEqual([200, 400]);
+    const succeededNext = next1.status === 200 ? next1 : next2;
+    expect(succeededNext.body.data.auction.currentLot.playerId).toBe(
+      generatedPlayerIds[1]
+    );
+
+    // Advance sequentially through lots #3 and #4 without repeats
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .send({ autoAdvance: true })
+      .expect(200);
+
+    const stateAfterLot2 = await request(app)
+      .get(`/api/leagues/${leagueId}/auctions/${auctionId}/state`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .expect(200);
+    expect(stateAfterLot2.body.data.auction.currentLot.playerId).toBe(
+      generatedPlayerIds[2]
+    );
+
+    const finalAdvanceRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/unsold`)
+      .set("Authorization", `Bearer ${auctioneer.token}`)
+      .send({ autoAdvance: true })
+      .expect(200);
+    expect(finalAdvanceRes.body.data.state.auction.currentLot.playerId).toBe(
+      generatedPlayerIds[3]
+    );
+  });
 });

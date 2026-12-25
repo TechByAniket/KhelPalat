@@ -30,6 +30,7 @@ import {
   addPlayersToAuction,
   createAuction,
   deleteAuction,
+  generateRandomizedAuctionOrder,
   getAuctionById,
   listAuctionLots,
   listLeagueAuctions,
@@ -220,6 +221,24 @@ export async function removeAuctionLotHandler(
     res.status(200).json({
       success: true,
       message: "Auction lot removed from queue",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function generateAuctionOrderHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const auctionId = String(req.params.auctionId);
+    const result = await generateRandomizedAuctionOrder(leagueId, auctionId);
+    res.status(200).json({
+      success: true,
+      data: result,
     });
   } catch (err) {
     next(err);
