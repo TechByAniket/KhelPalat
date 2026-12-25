@@ -1,7 +1,8 @@
 import { Layers, SlidersHorizontal } from "lucide-react";
+import { CurrencyAmount, GoldenCoinIcon } from "@/components/ui/CurrencyAmount";
 import { Input } from "@/components/ui/Input";
 import { DEFAULT_BID_SLABS, DEFAULT_SLAB_MAX_BID_AMOUNT } from "@/lib/bidSlabs";
-import { cn, formatCompactCurrency } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 interface BidIncrementConfigSectionProps {
   useBidSlabs: boolean;
@@ -78,8 +79,17 @@ export function BidIncrementConfigSection({
             <div className="text-xs font-semibold text-kp-text">
               Slab-Based Increments (Default Slabs)
             </div>
-            <div className="text-[11px] text-kp-text-muted">
-              ₹1L / ₹2L / ₹5L tiers · Max {formatCompactCurrency(maxBidValue || DEFAULT_SLAB_MAX_BID_AMOUNT)}
+            <div className="flex flex-wrap items-center gap-1 text-[11px] text-kp-text-muted">
+              <CurrencyAmount amount={100_000} compact />
+              <span>/</span>
+              <CurrencyAmount amount={200_000} compact />
+              <span>/</span>
+              <CurrencyAmount amount={500_000} compact />
+              <span>tiers · Max</span>
+              <CurrencyAmount
+                amount={maxBidValue || DEFAULT_SLAB_MAX_BID_AMOUNT}
+                compact
+              />
             </div>
           </div>
         </button>
@@ -88,8 +98,9 @@ export function BidIncrementConfigSection({
       {!useBidSlabs ? (
         <div className="max-w-xs">
           <Input
-            label="Fixed bid increment (₹)"
+            label="Fixed bid increment"
             type="number"
+            leftIcon={<GoldenCoinIcon className="h-3.5 w-3.5" />}
             disabled={disabled}
             error={bidIncrementError}
             {...bidIncrementProps}
@@ -111,12 +122,19 @@ export function BidIncrementConfigSection({
               </thead>
               <tbody className="divide-y divide-kp-border">
                 {DEFAULT_BID_SLABS.map((slab) => (
-                  <tr key={slab.range}>
+                  <tr key={slab.rangeText}>
                     <td className="px-3 py-2 font-medium text-kp-text">
-                      {slab.range}
+                      <span className="inline-flex items-center gap-1">
+                        <GoldenCoinIcon />
+                        <span>{slab.rangeText}</span>
+                      </span>
                     </td>
                     <td className="px-3 py-2 text-right font-semibold text-kp-emerald tabular-nums">
-                      +{slab.increment}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        <span>+</span>
+                        <GoldenCoinIcon />
+                        <span>{slab.incrementLabel}</span>
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -127,19 +145,21 @@ export function BidIncrementConfigSection({
           {maxBidProps ? (
             <div className="max-w-xs">
               <Input
-                label="Maximum bid cap (₹)"
+                label="Maximum bid cap"
                 type="number"
+                leftIcon={<GoldenCoinIcon className="h-3.5 w-3.5" />}
                 disabled={disabled}
-                hint={`Default ₹85,00,000 (${formatCompactCurrency(Number(maxBidValue) || DEFAULT_SLAB_MAX_BID_AMOUNT)})`}
+                hint={`Default ${DEFAULT_SLAB_MAX_BID_AMOUNT.toLocaleString("en-IN")} (${Math.round((Number(maxBidValue) || DEFAULT_SLAB_MAX_BID_AMOUNT) / 100000)} L)`}
                 error={maxBidError}
                 {...maxBidProps}
               />
             </div>
           ) : (
-            <div className="text-xs font-medium text-kp-text-secondary">
-              Maximum Bid Cap:{" "}
-              <span className="font-bold text-kp-text tabular-nums">
-                ₹85,00,000 (₹85 L)
+            <div className="flex items-center gap-1.5 text-xs font-medium text-kp-text-secondary">
+              <span>Maximum Bid Cap:</span>
+              <span className="inline-flex items-center gap-1 font-bold text-kp-text tabular-nums">
+                <CurrencyAmount amount={8500000} />
+                <span>(85 L)</span>
               </span>
             </div>
           )}

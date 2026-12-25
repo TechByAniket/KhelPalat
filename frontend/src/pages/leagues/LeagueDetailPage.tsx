@@ -18,6 +18,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
@@ -35,7 +36,6 @@ import {
 import { Tabs } from "@/components/ui/Tabs";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
-import { formatCompactCurrency } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type {
   Auction,
@@ -373,10 +373,10 @@ export function LeagueDetailPage() {
                             {team.owner?.name || "Unassigned"}
                           </TableCell>
                           <TableCell numeric>
-                            {formatCompactCurrency(team.initialPurse)}
+                            <CurrencyAmount amount={team.initialPurse} compact />
                           </TableCell>
                           <TableCell numeric className="font-semibold text-kp-emerald">
-                            {formatCompactCurrency(team.remainingPurse)}
+                            <CurrencyAmount amount={team.remainingPurse} compact />
                           </TableCell>
                           <TableCell numeric>{team.squadSize ?? 0}</TableCell>
                         </TableRow>
@@ -427,7 +427,7 @@ export function LeagueDetailPage() {
                             {p.category || "—"}
                           </TableCell>
                           <TableCell numeric>
-                            {formatCompactCurrency(p.basePrice)}
+                            <CurrencyAmount amount={p.basePrice} compact />
                           </TableCell>
                           <TableCell>
                             <Badge
@@ -493,7 +493,7 @@ export function LeagueDetailPage() {
                               : "Auctioneer"}
                           </TableCell>
                           <TableCell numeric>
-                            {formatCompactCurrency(a.bidIncrement)}
+                            <CurrencyAmount amount={a.bidIncrement} compact />
                           </TableCell>
                           <TableCell numeric>{a._count?.lots ?? 0}</TableCell>
                           <TableCell>

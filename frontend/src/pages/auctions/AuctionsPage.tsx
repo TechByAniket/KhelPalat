@@ -19,6 +19,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -26,7 +27,6 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
 import { DEFAULT_SLAB_MAX_BID_AMOUNT } from "@/lib/bidSlabs";
-import { formatCompactCurrency } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Auction, BiddingMode } from "@/types";
 
@@ -227,11 +227,17 @@ export function AuctionsPage() {
                   <div>
                     <div className="text-[11px] text-kp-text-muted">Increment</div>
                     <div className="mt-0.5 font-semibold tabular-nums">
-                      {auction.useBidSlabs
-                        ? `Slabs · Max ${formatCompactCurrency(
-                            auction.maxBidAmount ?? DEFAULT_SLAB_MAX_BID_AMOUNT
-                          )}`
-                        : formatCompactCurrency(auction.bidIncrement)}
+                      {auction.useBidSlabs ? (
+                        <span className="inline-flex items-center gap-1">
+                          <span>Slabs · Max</span>
+                          <CurrencyAmount
+                            amount={auction.maxBidAmount ?? DEFAULT_SLAB_MAX_BID_AMOUNT}
+                            compact
+                          />
+                        </span>
+                      ) : (
+                        <CurrencyAmount amount={auction.bidIncrement} compact />
+                      )}
                     </div>
                   </div>
                   <div>

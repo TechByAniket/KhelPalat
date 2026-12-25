@@ -12,6 +12,7 @@ import { TeamSquadRevealModal } from "@/components/teams/TeamSquadRevealModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { CurrencyAmount, GoldenCoinIcon } from "@/components/ui/CurrencyAmount";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
@@ -19,7 +20,7 @@ import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
-import { formatCompactCurrency, formatCurrency, getInitials } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Team } from "@/types";
 
@@ -357,7 +358,7 @@ export function TeamsPage() {
                             Remaining Purse
                           </span>
                           <span className="text-lg font-bold text-kp-emerald tabular-nums">
-                            {formatCompactCurrency(team.remainingPurse)}
+                            <CurrencyAmount amount={team.remainingPurse} compact />
                           </span>
                         </div>
 
@@ -371,8 +372,14 @@ export function TeamsPage() {
                         </div>
 
                         <div className="flex items-center justify-between text-[11px] text-kp-text-muted tabular-nums">
-                          <span>Spent: {formatCompactCurrency(spentPurse)}</span>
-                          <span>Initial: {formatCompactCurrency(team.initialPurse)}</span>
+                          <span className="inline-flex items-center gap-1">
+                            <span>Spent:</span>
+                            <CurrencyAmount amount={spentPurse} compact />
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span>Initial:</span>
+                            <CurrencyAmount amount={team.initialPurse} compact />
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -534,9 +541,10 @@ export function TeamsPage() {
             />
           )}
           <Input
-            label="Initial purse (₹)"
+            label="Initial purse"
             type="number"
-            hint={`Formatted preview: ${formatCurrency(Number(form.watch("initialPurse")) || 0)}`}
+            leftIcon={<GoldenCoinIcon className="h-3.5 w-3.5" />}
+            hint={`Formatted preview: ${(Number(form.watch("initialPurse")) || 0).toLocaleString("en-IN")}`}
             error={form.formState.errors.initialPurse?.message}
             {...form.register("initialPurse")}
           />

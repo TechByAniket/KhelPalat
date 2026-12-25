@@ -6,6 +6,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -18,7 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/Table";
 import { useLeague } from "@/context/LeagueContext";
-import { formatCompactCurrency, formatCurrency, getInitials } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
 import { api } from "@/services/api";
 import type { Auction, Team } from "@/types";
 
@@ -161,10 +162,12 @@ export function TeamOwnerDashboardPage() {
                 Remaining Purse
               </div>
               <div className="mt-1.5 text-2xl font-bold text-kp-emerald tabular-nums">
-                {formatCurrency(activeTeam.remainingPurse)}
+                <CurrencyAmount amount={activeTeam.remainingPurse} />
               </div>
-              <p className="mt-1 text-[11px] text-kp-text-muted tabular-nums">
-                {pctRemaining}% of {formatCompactCurrency(activeTeam.initialPurse)} left
+              <p className="mt-1 flex items-center gap-1 text-[11px] text-kp-text-muted tabular-nums">
+                <span>{pctRemaining}% of</span>
+                <CurrencyAmount amount={activeTeam.initialPurse} compact />
+                <span>left</span>
               </p>
             </Card>
 
@@ -173,7 +176,7 @@ export function TeamOwnerDashboardPage() {
                 Total Spent
               </div>
               <div className="mt-1.5 text-2xl font-bold text-kp-amber tabular-nums">
-                {formatCurrency(spentPurse)}
+                <CurrencyAmount amount={spentPurse} />
               </div>
               <p className="mt-1 text-[11px] text-kp-text-muted">
                 Across {activeTeam.squadSize ?? 0} player acquisitions
@@ -224,9 +227,10 @@ export function TeamOwnerDashboardPage() {
               <div className="space-y-2">
                 <div className="flex justify-between text-xs text-kp-text-secondary tabular-nums">
                   <span>Budget Progress</span>
-                  <span>
-                    {formatCompactCurrency(activeTeam.remainingPurse)} /{" "}
-                    {formatCompactCurrency(activeTeam.initialPurse)}
+                  <span className="inline-flex items-center gap-1">
+                    <CurrencyAmount amount={activeTeam.remainingPurse} compact />
+                    <span>/</span>
+                    <CurrencyAmount amount={activeTeam.initialPurse} compact />
                   </span>
                 </div>
                 <div className="h-2.5 w-full overflow-hidden rounded-full bg-kp-surface-muted">
@@ -347,7 +351,7 @@ export function TeamOwnerDashboardPage() {
                           {activeTeam.captain.category || "—"}
                         </TableCell>
                         <TableCell numeric>
-                          {formatCompactCurrency(activeTeam.captain.basePrice)}
+                          <CurrencyAmount amount={activeTeam.captain.basePrice} compact />
                         </TableCell>
                         <TableCell numeric className="font-medium text-kp-amber">
                           Direct Captain
@@ -364,10 +368,10 @@ export function TeamOwnerDashboardPage() {
                           {player.category || "—"}
                         </TableCell>
                         <TableCell numeric>
-                          {formatCompactCurrency(player.basePrice)}
+                          <CurrencyAmount amount={player.basePrice} compact />
                         </TableCell>
                         <TableCell numeric className="font-semibold text-kp-emerald">
-                          {formatCompactCurrency(player.soldPrice)}
+                          <CurrencyAmount amount={player.soldPrice} compact />
                         </TableCell>
                       </TableRow>
                     ))}

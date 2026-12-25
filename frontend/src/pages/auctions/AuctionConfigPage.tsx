@@ -23,6 +23,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -38,7 +39,6 @@ import {
 } from "@/components/ui/Table";
 import { useLeague } from "@/context/LeagueContext";
 import { DEFAULT_SLAB_MAX_BID_AMOUNT } from "@/lib/bidSlabs";
-import { formatCompactCurrency } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Auction, AuctionLot, BiddingMode, Player } from "@/types";
 
@@ -524,7 +524,7 @@ export function AuctionConfigPage() {
                             {lot.player.role}
                           </TableCell>
                           <TableCell numeric>
-                            {formatCompactCurrency(lot.basePrice)}
+                            <CurrencyAmount amount={lot.basePrice} compact />
                           </TableCell>
                           <TableCell>
                             <Badge
@@ -627,9 +627,11 @@ export function AuctionConfigPage() {
                       </div>
                     </div>
                   </div>
-                  <span className="font-medium tabular-nums">
-                    {formatCompactCurrency(player.basePrice)}
-                  </span>
+                  <CurrencyAmount
+                    amount={player.basePrice}
+                    compact
+                    className="font-medium"
+                  />
                 </label>
               );
             })}

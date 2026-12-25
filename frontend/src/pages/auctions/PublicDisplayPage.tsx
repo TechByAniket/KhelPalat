@@ -14,12 +14,13 @@ import {
   type SoldTransitionPhase,
 } from "@/components/auctions/SoldTransitionOverlay";
 import { Badge } from "@/components/ui/Badge";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusIndicator } from "@/components/ui/StatusIndicator";
 import { useLeague } from "@/context/LeagueContext";
 import { useLiveAuction } from "@/hooks/useLiveAuction";
-import { cn, formatCurrency, getInitials } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
 import type { LiveAuctionState } from "@/types";
 
 interface OutcomeSequenceState {
@@ -356,11 +357,16 @@ export function PublicDisplayPage() {
             <XCircle className="h-6 w-6 shrink-0" />
           )}
           <span className="truncate">
-            {outcomeBanner.outcome === "SOLD"
-              ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} — ${formatCurrency(
-                  outcomeBanner.finalPrice
-                )}`
-              : `${outcomeBanner.playerName} — UNSOLD`}
+            {outcomeBanner.outcome === "SOLD" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span>
+                  {outcomeBanner.playerName} SOLD to {outcomeBanner.teamName} —
+                </span>
+                <CurrencyAmount amount={outcomeBanner.finalPrice} />
+              </span>
+            ) : (
+              `${outcomeBanner.playerName} — UNSOLD`
+            )}
           </span>
         </div>
       )}
@@ -489,7 +495,7 @@ export function PublicDisplayPage() {
                       : "scale-100 text-kp-text"
                   )}
                 >
-                  {formatCurrency(animatedPrice)}
+                  <CurrencyAmount amount={animatedPrice} />
                 </div>
 
                 {/* Highest-Bidding Team: Large Dominant Logo + Smaller Team Name */}

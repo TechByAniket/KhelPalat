@@ -7,6 +7,7 @@ import { AssignCaptainDialog } from "@/components/teams/AssignCaptainDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -21,8 +22,6 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
 import {
-  formatCompactCurrency,
-  formatCurrency,
   formatTime,
   getInitials,
 } from "@/lib/utils";
@@ -194,19 +193,19 @@ export function TeamDetailPage() {
                   <div>
                     <div className="text-[11px] text-kp-text-muted">Initial Purse</div>
                     <div className="text-base font-bold tabular-nums">
-                      {formatCurrency(team.initialPurse)}
+                      <CurrencyAmount amount={team.initialPurse} />
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-kp-text-muted">Spent</div>
                     <div className="text-base font-bold text-kp-amber tabular-nums">
-                      {formatCurrency(spentPurse)}
+                      <CurrencyAmount amount={spentPurse} />
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-kp-text-muted">Remaining</div>
                     <div className="text-base font-bold text-kp-emerald tabular-nums">
-                      {formatCurrency(team.remainingPurse)}
+                      <CurrencyAmount amount={team.remainingPurse} />
                     </div>
                   </div>
                 </div>
@@ -301,7 +300,7 @@ export function TeamDetailPage() {
                           {team.captain.category || "—"}
                         </TableCell>
                         <TableCell numeric>
-                          {formatCompactCurrency(team.captain.basePrice)}
+                          <CurrencyAmount amount={team.captain.basePrice} compact />
                         </TableCell>
                         <TableCell numeric className="font-medium text-kp-amber">
                           Direct Captain
@@ -318,10 +317,10 @@ export function TeamDetailPage() {
                           {player.category || "—"}
                         </TableCell>
                         <TableCell numeric>
-                          {formatCompactCurrency(player.basePrice)}
+                          <CurrencyAmount amount={player.basePrice} compact />
                         </TableCell>
                         <TableCell numeric className="font-semibold text-kp-emerald">
-                          {formatCompactCurrency(player.soldPrice)}
+                          <CurrencyAmount amount={player.soldPrice} compact />
                         </TableCell>
                       </TableRow>
                     ))}
@@ -376,7 +375,7 @@ export function TeamDetailPage() {
                           {formatTime(tx.createdAt)}
                         </TableCell>
                         <TableCell numeric className="font-semibold">
-                          {formatCurrency(tx.amount)}
+                          <CurrencyAmount amount={tx.amount} />
                         </TableCell>
                       </TableRow>
                     ))}

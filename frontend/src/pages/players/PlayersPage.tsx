@@ -20,6 +20,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { CurrencyAmount, GoldenCoinIcon } from "@/components/ui/CurrencyAmount";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
@@ -36,7 +37,7 @@ import {
 } from "@/components/ui/Table";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
-import { formatCompactCurrency, formatCurrency, getInitials } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Player, PlayerStatus } from "@/types";
 
@@ -538,14 +539,14 @@ export function PlayersPage() {
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="number"
-                placeholder="Min ₹"
+                placeholder="Min price"
                 value={minPrice}
                 onChange={(e) => setMinPrice(e.target.value)}
                 className="h-10 w-full rounded-lg border border-kp-border bg-kp-surface-muted px-2.5 text-xs text-kp-text placeholder:text-kp-text-muted"
               />
               <input
                 type="number"
-                placeholder="Max ₹"
+                placeholder="Max price"
                 value={maxPrice}
                 onChange={(e) => setMaxPrice(e.target.value)}
                 className="h-10 w-full rounded-lg border border-kp-border bg-kp-surface-muted px-2.5 text-xs text-kp-text placeholder:text-kp-text-muted"
@@ -647,7 +648,7 @@ export function PlayersPage() {
                         {formatStat(player.statistics, ["wickets"])}
                       </TableCell>
                       <TableCell numeric className="font-medium">
-                        {formatCompactCurrency(player.basePrice)}
+                        <CurrencyAmount amount={player.basePrice} compact />
                       </TableCell>
                       <TableCell>
                         {player.captainOfTeam ? (
@@ -776,8 +777,9 @@ export function PlayersPage() {
               {...form.register("category")}
             />
             <Input
-              label="Base price (₹)"
+              label="Base price"
               type="number"
+              leftIcon={<GoldenCoinIcon className="h-3.5 w-3.5" />}
               error={form.formState.errors.basePrice?.message}
               {...form.register("basePrice")}
             />
@@ -924,14 +926,14 @@ export function PlayersPage() {
               <div>
                 <div className="text-xs text-kp-text-muted">Base Price</div>
                 <div className="text-lg font-bold tabular-nums">
-                  {formatCurrency(detailPlayer.basePrice)}
+                  <CurrencyAmount amount={detailPlayer.basePrice} />
                 </div>
               </div>
               {detailPlayer.soldToTeam && detailPlayer.soldPrice != null && (
                 <div className="text-right">
                   <div className="text-xs text-kp-text-muted">Sold Price</div>
                   <div className="text-lg font-bold text-kp-emerald tabular-nums">
-                    {formatCurrency(detailPlayer.soldPrice)}
+                    <CurrencyAmount amount={detailPlayer.soldPrice} />
                   </div>
                 </div>
               )}
@@ -974,7 +976,7 @@ export function PlayersPage() {
                       </span>
                       <Badge variant="neutral">{lot.status}</Badge>
                       <span className="font-semibold tabular-nums">
-                        {formatCurrency(lot.finalPrice ?? lot.currentBid)}
+                        <CurrencyAmount amount={lot.finalPrice ?? lot.currentBid} />
                       </span>
                     </div>
                   ))}
@@ -1050,7 +1052,7 @@ export function PlayersPage() {
                         {row.role}
                       </TableCell>
                       <TableCell numeric>
-                        {formatCompactCurrency(row.basePrice)}
+                        <CurrencyAmount amount={row.basePrice} compact />
                       </TableCell>
                     </TableRow>
                   ))}

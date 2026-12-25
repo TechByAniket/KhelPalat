@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { formatCurrency, getInitials } from "@/lib/utils";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
+import { getInitials } from "@/lib/utils";
 
 export type SoldTransitionPhase =
   | "CELEBRATING"
@@ -26,6 +27,7 @@ interface OutcomeTransitionOverlayProps {
 }
 
 interface Particle {
+  kind: "confetti" | "coin";
   x: number;
   y: number;
   vx: number;
@@ -98,6 +100,7 @@ function CelebrationParticleCanvas({
         const count = 48;
         for (let i = 0; i < count; i++) {
           particles.push({
+            kind: "confetti",
             x: Math.random() * w,
             y: -20 - Math.random() * h * 0.25,
             vx: (Math.random() - 0.5) * 35,
@@ -133,6 +136,7 @@ function CelebrationParticleCanvas({
           const speed = minSpeed + Math.random() * (maxSpeed - minSpeed);
           const r = i % 7;
           particles.push({
+            kind: "confetti",
             x: ox,
             y: oy,
             vx: Math.cos(angle) * speed,
@@ -190,6 +194,7 @@ function CelebrationParticleCanvas({
       const topCount = Math.round(72 * multiplier);
       for (let i = 0; i < topCount; i++) {
         particles.push({
+          kind: "confetti",
           x: Math.random() * w,
           y: -15 - Math.random() * 120,
           vx: (Math.random() - 0.5) * 180,
@@ -210,6 +215,31 @@ function CelebrationParticleCanvas({
       }
     };
 
+    const spawnGoldenCoinShower = (count: number) => {
+      const { w, h } = getViewport();
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          kind: "coin",
+          x: Math.random() * w,
+          y: -26 - Math.random() * (h * 0.22),
+          vx: (Math.random() - 0.5) * 95,
+          vy: reducedMotion ? 130 + Math.random() * 80 : 190 + Math.random() * 230,
+          size: 11 + Math.random() * 9,
+          aspect: 1,
+          color: "#fbbf24",
+          rotation: (Math.random() - 0.5) * 0.55,
+          vr: (Math.random() - 0.5) * 2.4,
+          tilt: Math.random() * Math.PI * 2,
+          vt: reducedMotion ? 1.5 : 4.2 + Math.random() * 4.5,
+          gravity: reducedMotion ? 60 : 250 + Math.random() * 140,
+          drag: 0.992,
+          age: 0,
+          maxLife: 3.1 + Math.random() * 0.9,
+          shape: "circle",
+        });
+      }
+    };
+
     const spawnUnsoldEmbers = () => {
       const { w, h } = getViewport();
       const count = reducedMotion ? 24 : 70;
@@ -217,6 +247,7 @@ function CelebrationParticleCanvas({
         const angle = Math.random() * Math.PI * 2;
         const speed = reducedMotion ? 50 + Math.random() * 60 : 120 + Math.random() * 320;
         particles.push({
+          kind: "confetti",
           x: w * 0.5 + (Math.random() - 0.5) * (w * 0.45),
           y: h * 0.44 + (Math.random() - 0.5) * (h * 0.2),
           vx: Math.cos(angle) * speed,
@@ -237,11 +268,20 @@ function CelebrationParticleCanvas({
       }
     };
 
-    let wave2Timer: number | null = null;
+    const scheduledTimers: number[] = [];
     if (outcome === "SOLD") {
       spawnSoldWave(1);
+      spawnGoldenCoinShower(reducedMotion ? 18 : 44);
       if (!reducedMotion) {
-        wave2Timer = window.setTimeout(() => spawnSoldWave(0.65), 420);
+        scheduledTimers.push(
+          window.setTimeout(() => {
+            spawnSoldWave(0.65);
+            spawnGoldenCoinShower(32);
+          }, 420),
+          window.setTimeout(() => spawnGoldenCoinShower(28), 960),
+          window.setTimeout(() => spawnGoldenCoinShower(24), 1520),
+          window.setTimeout(() => spawnGoldenCoinShower(18), 2080)
+        );
       }
     } else {
       spawnUnsoldEmbers();
@@ -284,13 +324,61 @@ function CelebrationParticleCanvas({
         ctx.globalAlpha = alpha;
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rotation);
-        ctx.fillStyle = p.color;
 
-        if (p.shape === "circle") {
+        if (p.kind === "coin") {
+          const r = p.size;
+          const spinScale = Math.max(0.24, Math.abs(Math.cos(p.tilt)));
+          ctx.scale(spinScale, 1);
+
+          // Metallic rim & depth gradient
+          const grad = ctx.createRadialGradient(-r * 0.28, -r * 0.3, r * 0.12, 0, 0, r);
+          grad.addColorStop(0, "#fef9c3");
+          grad.addColorStop(0.42, "#fbbf24");
+          grad.addColorStop(0.85, "#d97706");
+          grad.addColorStop(1, "#92400e");
+
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fillStyle = grad;
+          ctx.fill();
+          ctx.lineWidth = Math.max(1.2, r * 0.11);
+          ctx.strokeStyle = "#fde68a";
+          ctx.stroke();
+
+          // Inner engraved ring
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2);
+          ctx.lineWidth = Math.max(0.9, r * 0.07);
+          ctx.strokeStyle = "rgba(254, 243, 199, 0.68)";
+          ctx.stroke();
+
+          // Specular gleam highlight
+          ctx.beginPath();
+          ctx.ellipse(-r * 0.26, -r * 0.28, r * 0.26, r * 0.13, -0.55, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(255, 251, 235, 0.75)";
+          ctx.fill();
+
+          // Center coin star emblem
+          ctx.beginPath();
+          const s = r * 0.28;
+          ctx.moveTo(0, -s);
+          ctx.lineTo(s * 0.32, -s * 0.32);
+          ctx.lineTo(s, 0);
+          ctx.lineTo(s * 0.32, s * 0.32);
+          ctx.lineTo(0, s);
+          ctx.lineTo(-s * 0.32, s * 0.32);
+          ctx.lineTo(-s, 0);
+          ctx.lineTo(-s * 0.32, -s * 0.32);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(255, 251, 235, 0.82)";
+          ctx.fill();
+        } else if (p.shape === "circle") {
+          ctx.fillStyle = p.color;
           ctx.beginPath();
           ctx.arc(0, 0, p.size * 0.45, 0, Math.PI * 2);
           ctx.fill();
         } else {
+          ctx.fillStyle = p.color;
           const scaleY = Math.max(0.28, Math.abs(Math.cos(p.tilt)));
           const width = p.size;
           const height =
@@ -310,9 +398,7 @@ function CelebrationParticleCanvas({
     rafId = window.requestAnimationFrame(render);
 
     return () => {
-      if (wave2Timer !== null) {
-        window.clearTimeout(wave2Timer);
-      }
+      scheduledTimers.forEach((timerId) => window.clearTimeout(timerId));
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", resize);
     };
@@ -538,7 +624,7 @@ export function OutcomeTransitionOverlay({
                       {data.teamName}
                     </div>
                     <div className="mt-1 text-4xl font-extrabold tracking-tight text-kp-text tabular-nums sm:text-6xl">
-                      {formatCurrency(data.finalPrice)}
+                      <CurrencyAmount amount={data.finalPrice} />
                     </div>
                   </div>
                 </div>
@@ -585,9 +671,14 @@ export function OutcomeTransitionOverlay({
                 </div>
                 <div className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-300/80 sm:text-sm">
                   {data.playerRole ? `${data.playerRole} · ` : ""}
-                  {data.finalPrice > 0
-                    ? `No bids above ${formatCurrency(data.finalPrice)}`
-                    : "Returned to unsold pool"}
+                  {data.finalPrice > 0 ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>No bids above</span>
+                      <CurrencyAmount amount={data.finalPrice} />
+                    </span>
+                  ) : (
+                    "Returned to unsold pool"
+                  )}
                 </div>
               </div>
             </div>

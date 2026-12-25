@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
-import { formatCompactCurrency, getInitials } from "@/lib/utils";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
+import { getInitials } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Player, Team } from "@/types";
 
@@ -157,10 +158,12 @@ export function AssignCaptainDialog({
                           <Badge variant="paused">CURRENT CAPTAIN</Badge>
                         )}
                       </div>
-                      <div className="text-[11px] text-kp-text-secondary">
-                        {player.role}
-                        {player.category ? ` · ${player.category}` : ""} · Base{" "}
-                        {formatCompactCurrency(player.basePrice)}
+                      <div className="flex flex-wrap items-center gap-1 text-[11px] text-kp-text-secondary">
+                        <span>
+                          {player.role}
+                          {player.category ? ` · ${player.category}` : ""} · Base
+                        </span>
+                        <CurrencyAmount amount={player.basePrice} compact />
                       </div>
                     </div>
                   </div>

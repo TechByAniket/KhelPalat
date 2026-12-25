@@ -21,6 +21,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount, GoldenCoinIcon } from "@/components/ui/CurrencyAmount";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -31,8 +32,6 @@ import { useLiveAuction } from "@/hooks/useLiveAuction";
 import { getNextValidBidInfo } from "@/lib/bidSlabs";
 import {
   cn,
-  formatCompactCurrency,
-  formatCurrency,
   formatTime,
   getInitials,
 } from "@/lib/utils";
@@ -290,12 +289,20 @@ export function LiveAuctionPage() {
                   ? "Team Owner Mode"
                   : "Auctioneer Mode"}
               </Badge>
-              <span className="text-xs text-kp-text-muted tabular-nums">
-                {auction.useBidSlabs
-                  ? `Slab Increment: +${formatCompactCurrency(activeIncrement)} · Max ${formatCompactCurrency(
-                      maxBidCap
-                    )}`
-                  : `Increment: ${formatCurrency(auction.bidIncrement)}`}
+              <span className="inline-flex flex-wrap items-center gap-1.5 text-xs text-kp-text-muted tabular-nums">
+                {auction.useBidSlabs ? (
+                  <>
+                    <span>Slab Increment: +</span>
+                    <CurrencyAmount amount={activeIncrement} compact />
+                    <span>· Max</span>
+                    <CurrencyAmount amount={maxBidCap} compact />
+                  </>
+                ) : (
+                  <>
+                    <span>Increment:</span>
+                    <CurrencyAmount amount={auction.bidIncrement} />
+                  </>
+                )}
               </span>
             </div>
 
@@ -398,11 +405,16 @@ export function LiveAuctionPage() {
                   <XCircle className="h-5 w-5 shrink-0" />
                 )}
                 <span>
-                  {outcomeBanner.outcome === "SOLD"
-                    ? `${outcomeBanner.playerName} SOLD to ${outcomeBanner.teamName} for ${formatCurrency(
-                        outcomeBanner.finalPrice
-                      )}`
-                    : `${outcomeBanner.playerName} went UNSOLD`}
+                  {outcomeBanner.outcome === "SOLD" ? (
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>
+                        {outcomeBanner.playerName} SOLD to {outcomeBanner.teamName} for
+                      </span>
+                      <CurrencyAmount amount={outcomeBanner.finalPrice} />
+                    </span>
+                  ) : (
+                    `${outcomeBanner.playerName} went UNSOLD`
+                  )}
                 </span>
               </div>
             </div>
@@ -479,11 +491,15 @@ export function LiveAuctionPage() {
                           <h2 className="mt-2 text-2xl font-bold tracking-tight text-kp-text md:text-[32px]">
                             {currentLot.player.name}
                           </h2>
-                          <p className="mt-1 text-xs text-kp-text-secondary tabular-nums">
-                            Base Price: {formatCurrency(currentLot.basePrice)} · Matches{" "}
-                            {statText(currentLot.player.statistics, ["matches"])} · Runs{" "}
-                            {statText(currentLot.player.statistics, ["runs"])} · Wickets{" "}
-                            {statText(currentLot.player.statistics, ["wickets"])}
+                          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-kp-text-secondary tabular-nums">
+                            <span>Base Price:</span>
+                            <CurrencyAmount amount={currentLot.basePrice} />
+                            <span>
+                              · Matches{" "}
+                              {statText(currentLot.player.statistics, ["matches"])} · Runs{" "}
+                              {statText(currentLot.player.statistics, ["runs"])} · Wickets{" "}
+                              {statText(currentLot.player.statistics, ["wickets"])}
+                            </span>
                           </p>
                         </div>
                       </div>
@@ -527,11 +543,13 @@ export function LiveAuctionPage() {
                             : "Opening Base Bid"}
                         </div>
                         <div className="mt-1 text-4xl font-bold tracking-tight text-kp-emerald tabular-nums md:text-[44px]">
-                          {formatCurrency(
-                            currentLot.currentBid > 0
-                              ? currentLot.currentBid
-                              : currentLot.basePrice
-                          )}
+                          <CurrencyAmount
+                            amount={
+                              currentLot.currentBid > 0
+                                ? currentLot.currentBid
+                                : currentLot.basePrice
+                            }
+                          />
                         </div>
                       </div>
 
@@ -548,10 +566,19 @@ export function LiveAuctionPage() {
                             Awaiting opening bid
                           </div>
                         )}
-                        <div className="mt-1.5 text-xs text-kp-text-muted tabular-nums">
-                          {isMaxBidReached && maxBidCap !== null
-                            ? `Maximum bid reached (${formatCurrency(maxBidCap)})`
-                            : `Next valid bid: ${formatCurrency(nextMinimumBid)}`}
+                        <div className="mt-1.5 flex items-center gap-1.5 text-xs text-kp-text-muted tabular-nums sm:justify-end">
+                          {isMaxBidReached && maxBidCap !== null ? (
+                            <>
+                              <span>Maximum bid reached (</span>
+                              <CurrencyAmount amount={maxBidCap} />
+                              <span>)</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Next valid bid:</span>
+                              <CurrencyAmount amount={nextMinimumBid} />
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -565,23 +592,27 @@ export function LiveAuctionPage() {
                           <CardTitle>1-Tap Team Bidding</CardTitle>
                           <CardDescription>
                             {isMaxBidReached && maxBidCap !== null ? (
-                              <span className="font-semibold text-kp-amber tabular-nums">
-                                Maximum bid limit of {formatCurrency(maxBidCap)} reached — mark SOLD when ready.
+                              <span className="inline-flex flex-wrap items-center gap-1 font-semibold text-kp-amber tabular-nums">
+                                <span>Maximum bid limit of</span>
+                                <CurrencyAmount amount={maxBidCap} />
+                                <span>reached — mark SOLD when ready.</span>
                               </span>
                             ) : (
-                              <>
-                                Click any team name to immediately record a bid of{" "}
-                                <span className="font-semibold text-kp-text tabular-nums">
-                                  {formatCurrency(nextMinimumBid)}
-                                </span>
+                              <span className="inline-flex flex-wrap items-center gap-1">
+                                <span>Click any team name to immediately record a bid of</span>
+                                <CurrencyAmount
+                                  amount={nextMinimumBid}
+                                  className="font-semibold text-kp-text"
+                                />
                                 {auction.useBidSlabs && (
-                                  <span className="text-kp-text-muted tabular-nums">
-                                    {" "}
-                                    (+{formatCompactCurrency(activeIncrement)} slab)
+                                  <span className="inline-flex items-center gap-0.5 text-kp-text-muted tabular-nums">
+                                    <span>(+</span>
+                                    <CurrencyAmount amount={activeIncrement} compact />
+                                    <span>slab)</span>
                                   </span>
                                 )}
-                                .
-                              </>
+                                <span>.</span>
+                              </span>
                             )}
                           </CardDescription>
                         </div>
@@ -650,19 +681,21 @@ export function LiveAuctionPage() {
                                 ) : cannotAfford ? (
                                   <Badge variant="unsold">Low Purse</Badge>
                                 ) : (
-                                  <span className="shrink-0 rounded-md bg-kp-primary/15 px-2 py-0.5 text-[11px] font-semibold text-kp-text tabular-nums">
-                                    Bid {formatCompactCurrency(nextMinimumBid)}
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-kp-primary/15 px-2 py-0.5 text-[11px] font-semibold text-kp-text tabular-nums">
+                                    <span>Bid</span>
+                                    <CurrencyAmount amount={nextMinimumBid} compact />
                                   </span>
                                 )}
                               </div>
                               <div
                                 className={cn(
-                                  "mt-1 text-xs tabular-nums",
+                                  "mt-1 flex flex-wrap items-center gap-1 text-xs tabular-nums",
                                   cannotAfford ? "text-kp-red" : "text-kp-text-secondary"
                                 )}
                               >
-                                Purse: {formatCompactCurrency(team.remainingPurse)} ·{" "}
-                                {team.squadSize ?? 0} players
+                                <span>Purse:</span>
+                                <CurrencyAmount amount={team.remainingPurse} compact />
+                                <span>· {team.squadSize ?? 0} players</span>
                               </div>
                             </button>
                           );
@@ -695,9 +728,11 @@ export function LiveAuctionPage() {
                           <div>
                             <label
                               htmlFor="auctioneer-bid-input"
-                              className="mb-1 block text-[11px] font-medium text-kp-text-muted"
+                              className="mb-1 flex items-center gap-1 text-[11px] font-medium text-kp-text-muted"
                             >
-                              Amount (₹)
+                              <span>Amount (</span>
+                              <GoldenCoinIcon className="h-3 w-3" />
+                              <span>)</span>
                             </label>
                             <input
                               id="auctioneer-bid-input"
@@ -723,7 +758,8 @@ export function LiveAuctionPage() {
                               );
                             }}
                           >
-                            +{formatCompactCurrency(activeIncrement)}
+                            <span>+</span>
+                            <CurrencyAmount amount={activeIncrement} compact />
                           </Button>
                         </div>
 
@@ -756,10 +792,13 @@ export function LiveAuctionPage() {
                       <CardHeader>
                         <div>
                           <CardTitle>My Team Bidding ({myTeam.name})</CardTitle>
-                          <CardDescription className="tabular-nums">
-                            Remaining Purse: {formatCurrency(myTeam.remainingPurse)} ·
-                            Squad: {myTeam.squadSize ?? 0}
-                            {auction.maxSquadSize ? ` / ${auction.maxSquadSize}` : ""}
+                          <CardDescription className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                            <span>Remaining Purse:</span>
+                            <CurrencyAmount amount={myTeam.remainingPurse} />
+                            <span>
+                              · Squad: {myTeam.squadSize ?? 0}
+                              {auction.maxSquadSize ? ` / ${auction.maxSquadSize}` : ""}
+                            </span>
                           </CardDescription>
                         </div>
                         {isMyTeamLeading ? (
@@ -772,18 +811,26 @@ export function LiveAuctionPage() {
                       </CardHeader>
 
                       <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="text-xs text-kp-text-secondary">
-                          {isMaxBidReached && maxBidCap !== null
-                            ? `Maximum bid of ${formatCurrency(maxBidCap)} reached.`
-                            : isMyTeamLeading
-                            ? "Your team currently holds the highest bid for this player."
-                            : myTeamSquadFull
-                            ? "Maximum squad size reached."
-                            : myTeamInsufficientPurse
-                            ? "Insufficient remaining purse for the next bid."
-                            : `Click below to place the next confirmed bid of ${formatCurrency(
-                                nextMinimumBid
-                              )}.`}
+                        <div className="flex flex-wrap items-center gap-1 text-xs text-kp-text-secondary">
+                          {isMaxBidReached && maxBidCap !== null ? (
+                            <>
+                              <span>Maximum bid of</span>
+                              <CurrencyAmount amount={maxBidCap} />
+                              <span>reached.</span>
+                            </>
+                          ) : isMyTeamLeading ? (
+                            "Your team currently holds the highest bid for this player."
+                          ) : myTeamSquadFull ? (
+                            "Maximum squad size reached."
+                          ) : myTeamInsufficientPurse ? (
+                            "Insufficient remaining purse for the next bid."
+                          ) : (
+                            <>
+                              <span>Click below to place the next confirmed bid of</span>
+                              <CurrencyAmount amount={nextMinimumBid} />
+                              <span>.</span>
+                            </>
+                          )}
                         </div>
 
                         <Button
@@ -801,9 +848,18 @@ export function LiveAuctionPage() {
                           }
                         >
                           <Gavel className="h-5 w-5" />
-                          {isMaxBidReached && maxBidCap !== null
-                            ? `MAX ${formatCompactCurrency(maxBidCap)} REACHED`
-                            : `BID ${formatCurrency(nextMinimumBid)}`}
+                          {isMaxBidReached && maxBidCap !== null ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>MAX</span>
+                              <CurrencyAmount amount={maxBidCap} compact />
+                              <span>REACHED</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>BID</span>
+                              <CurrencyAmount amount={nextMinimumBid} />
+                            </span>
+                          )}
                         </Button>
                       </div>
                     </Card>
@@ -859,9 +915,20 @@ export function LiveAuctionPage() {
                           }
                         >
                           <CheckCircle2 className="h-4 w-4" />
-                          {currentLot.highestBidTeam
-                            ? `SOLD to ${currentLot.highestBidTeam.shortName || currentLot.highestBidTeam.name} (${formatCompactCurrency(currentLot.currentBid)})`
-                            : "SOLD"}
+                          {currentLot.highestBidTeam ? (
+                            <span className="inline-flex items-center gap-1">
+                              <span>
+                                SOLD to{" "}
+                                {currentLot.highestBidTeam.shortName ||
+                                  currentLot.highestBidTeam.name}
+                              </span>
+                              <span>(</span>
+                              <CurrencyAmount amount={currentLot.currentBid} compact />
+                              <span>)</span>
+                            </span>
+                          ) : (
+                            "SOLD"
+                          )}
                         </Button>
                       </div>
 
@@ -891,10 +958,10 @@ export function LiveAuctionPage() {
                               }}
                               className="h-9 rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-medium text-kp-text"
                             >
-                              <option value="">No leading team (Reset to ₹0)</option>
+                              <option value="">No leading team (Reset to 0)</option>
                               {teams.map((t) => (
                                 <option key={t.id} value={t.id}>
-                                  {t.name} ({formatCompactCurrency(t.remainingPurse)})
+                                  {t.name} ({t.remainingPurse.toLocaleString("en-IN")})
                                 </option>
                               ))}
                             </select>
@@ -902,9 +969,11 @@ export function LiveAuctionPage() {
                           <div>
                             <label
                               htmlFor="manual-override-amount"
-                              className="mb-1 block text-[11px] font-medium text-kp-text-muted"
+                              className="mb-1 flex items-center gap-1 text-[11px] font-medium text-kp-text-muted"
                             >
-                              Exact Price (₹)
+                              <span>Exact Price (</span>
+                              <GoldenCoinIcon className="h-3 w-3" />
+                              <span>)</span>
                             </label>
                             <input
                               id="manual-override-amount"
@@ -975,9 +1044,11 @@ export function LiveAuctionPage() {
                             {lot.player.role}
                           </div>
                         </div>
-                        <span className="shrink-0 font-medium tabular-nums">
-                          {formatCompactCurrency(lot.basePrice)}
-                        </span>
+                        <CurrencyAmount
+                          amount={lot.basePrice}
+                          compact
+                          className="shrink-0 font-medium"
+                        />
                       </div>
                     ))}
                   </div>
@@ -1017,9 +1088,11 @@ export function LiveAuctionPage() {
                             Squad: {team.squadSize ?? 0}
                           </div>
                         </div>
-                        <div className="shrink-0 text-right font-bold text-kp-text tabular-nums">
-                          {formatCompactCurrency(team.remainingPurse)}
-                        </div>
+                        <CurrencyAmount
+                          amount={team.remainingPurse}
+                          compact
+                          className="shrink-0 text-right font-bold text-kp-text"
+                        />
                       </div>
                     );
                   })}
@@ -1053,9 +1126,10 @@ export function LiveAuctionPage() {
                             {formatTime(bid.createdAt)}
                           </div>
                         </div>
-                        <div className="shrink-0 font-bold text-kp-emerald tabular-nums">
-                          {formatCurrency(bid.amount)}
-                        </div>
+                        <CurrencyAmount
+                          amount={bid.amount}
+                          className="shrink-0 font-bold text-kp-emerald"
+                        />
                       </div>
                     ))}
                   </div>
@@ -1073,9 +1147,10 @@ export function LiveAuctionPage() {
                     <span className="truncate">{myTeam.name}</span>
                     {isMyTeamLeading && <Badge variant="live">Leading</Badge>}
                   </div>
-                  <div className="text-[11px] text-kp-text-secondary tabular-nums">
-                    Purse: {formatCompactCurrency(myTeam.remainingPurse)} · Squad:{" "}
-                    {myTeam.squadSize ?? 0}
+                  <div className="flex items-center gap-1.5 text-[11px] text-kp-text-secondary tabular-nums">
+                    <span>Purse:</span>
+                    <CurrencyAmount amount={myTeam.remainingPurse} compact />
+                    <span>· Squad: {myTeam.squadSize ?? 0}</span>
                   </div>
                   {(myTeamInsufficientPurse || myTeamSquadFull || isMaxBidReached) && (
                     <div className="mt-0.5 flex items-center gap-1 text-[11px] text-kp-red">
@@ -1103,9 +1178,17 @@ export function LiveAuctionPage() {
                     })
                   }
                 >
-                  {isMaxBidReached && maxBidCap !== null
-                    ? `MAX ${formatCompactCurrency(maxBidCap)}`
-                    : `BID ${formatCompactCurrency(nextMinimumBid)}`}
+                  {isMaxBidReached && maxBidCap !== null ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span>MAX</span>
+                      <CurrencyAmount amount={maxBidCap} compact />
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1">
+                      <span>BID</span>
+                      <CurrencyAmount amount={nextMinimumBid} compact />
+                    </span>
+                  )}
                 </Button>
               </div>
             </div>
@@ -1160,7 +1243,7 @@ export function LiveAuctionPage() {
                 <div className="rounded-xl border border-kp-amber/35 bg-kp-amber-bg p-3.5 text-xs text-kp-amber">
                   <strong>{currentLot.player.name}</strong> currently has an active bid of{" "}
                   <strong className="tabular-nums">
-                    {formatCurrency(currentLot.currentBid)}
+                    <CurrencyAmount amount={currentLot.currentBid} />
                   </strong>{" "}
                   by <strong>{currentLot.highestBidTeam?.name ?? "a team"}</strong>. Please
                   Confirm SOLD or Mark UNSOLD on the active lot before ending the auction.

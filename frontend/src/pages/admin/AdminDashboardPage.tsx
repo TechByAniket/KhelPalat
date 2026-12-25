@@ -16,11 +16,12 @@ import { CreateLeagueDialog } from "@/components/leagues/CreateLeagueDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
-import { formatCompactCurrency, formatTime } from "@/lib/utils";
+import { formatTime } from "@/lib/utils";
 import { api } from "@/services/api";
 import type { Auction, Player, PlayerStatus, Team } from "@/types";
 
@@ -252,12 +253,15 @@ export function AdminDashboardPage() {
                         <p className="truncate text-[13px] font-semibold text-kp-text">
                           {auction.name}
                         </p>
-                        <p className="text-[11px] text-kp-text-muted tabular-nums">
-                          {auction.biddingMode === "TEAM_OWNER"
-                            ? "Team Owner Mode"
-                            : "Auctioneer Mode"}{" "}
-                          · {auction._count?.lots ?? 0} lots ·{" "}
-                          {formatCompactCurrency(auction.bidIncrement)} inc
+                        <p className="flex flex-wrap items-center gap-1 text-[11px] text-kp-text-muted tabular-nums">
+                          <span>
+                            {auction.biddingMode === "TEAM_OWNER"
+                              ? "Team Owner Mode"
+                              : "Auctioneer Mode"}{" "}
+                            · {auction._count?.lots ?? 0} lots ·
+                          </span>
+                          <CurrencyAmount amount={auction.bidIncrement} compact />
+                          <span>inc</span>
                         </p>
                       </div>
                       <Badge
@@ -328,9 +332,11 @@ export function AdminDashboardPage() {
                             </span>
                           </div>
                           <div className="shrink-0 text-right tabular-nums">
-                            <span className="font-semibold text-kp-text">
-                              {formatCompactCurrency(team.remainingPurse)}
-                            </span>
+                            <CurrencyAmount
+                              amount={team.remainingPurse}
+                              compact
+                              className="font-semibold text-kp-text"
+                            />
                             <span className="ml-2 text-[11px] text-kp-text-muted">
                               {team.squadSize ?? 0} players
                             </span>

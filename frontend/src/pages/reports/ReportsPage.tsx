@@ -16,6 +16,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import {
@@ -215,7 +216,7 @@ export function ReportsPage() {
                 Total Auction Spend
               </div>
               <div className="mt-1.5 text-2xl font-bold text-kp-text tabular-nums">
-                {formatCompactCurrency(totalSpend)}
+                <CurrencyAmount amount={totalSpend} compact />
               </div>
               <p className="mt-1 text-[11px] text-kp-text-muted">
                 Across {teams.length} participating teams
@@ -227,9 +228,7 @@ export function ReportsPage() {
                 Highest Purchase
               </div>
               <div className="mt-1.5 text-2xl font-bold text-kp-emerald tabular-nums">
-                {highestPurchase
-                  ? formatCompactCurrency(highestPurchase.soldPrice)
-                  : "₹0"}
+                <CurrencyAmount amount={highestPurchase?.soldPrice ?? 0} compact />
               </div>
               <p className="mt-1 truncate text-[11px] text-kp-text-muted">
                 {highestPurchase
@@ -245,7 +244,7 @@ export function ReportsPage() {
                 Average Purchase Price
               </div>
               <div className="mt-1.5 text-2xl font-bold text-kp-text tabular-nums">
-                {formatCompactCurrency(averagePurchase)}
+                <CurrencyAmount amount={averagePurchase} compact />
               </div>
               <p className="mt-1 text-[11px] text-kp-text-muted">
                 Mean winning bid across sold lots
@@ -350,9 +349,11 @@ export function ReportsPage() {
                     >
                       <div className="flex items-center justify-between text-[13px]">
                         <span className="font-semibold text-kp-text">{role}</span>
-                        <span className="font-bold text-kp-emerald tabular-nums">
-                          {formatCompactCurrency(stat.totalSpend)}
-                        </span>
+                        <CurrencyAmount
+                          amount={stat.totalSpend}
+                          compact
+                          className="font-bold text-kp-emerald"
+                        />
                       </div>
                       <div className="mt-1 flex gap-3 text-[11px] text-kp-text-muted tabular-nums">
                         <span>Sold: {stat.sold}</span>
@@ -401,13 +402,13 @@ export function ReportsPage() {
                         </TableCell>
                         <TableCell numeric>{team.squadSize ?? 0}</TableCell>
                         <TableCell numeric>
-                          {formatCurrency(team.initialPurse)}
+                          <CurrencyAmount amount={team.initialPurse} />
                         </TableCell>
                         <TableCell numeric className="text-kp-amber font-medium">
-                          {formatCurrency(spent)}
+                          <CurrencyAmount amount={spent} />
                         </TableCell>
                         <TableCell numeric className="text-kp-emerald font-semibold">
-                          {formatCurrency(team.remainingPurse)}
+                          <CurrencyAmount amount={team.remainingPurse} />
                         </TableCell>
                       </TableRow>
                     );
@@ -449,10 +450,10 @@ export function ReportsPage() {
                           </Badge>
                         </TableCell>
                         <TableCell numeric>
-                          {formatCurrency(p.basePrice)}
+                          <CurrencyAmount amount={p.basePrice} />
                         </TableCell>
                         <TableCell numeric className="font-bold text-kp-emerald">
-                          {formatCurrency(p.soldPrice)}
+                          <CurrencyAmount amount={p.soldPrice} />
                         </TableCell>
                       </TableRow>
                     ))}
@@ -491,7 +492,7 @@ export function ReportsPage() {
                           {p.category || "—"}
                         </TableCell>
                         <TableCell numeric>
-                          {formatCurrency(p.basePrice)}
+                          <CurrencyAmount amount={p.basePrice} />
                         </TableCell>
                         <TableCell>
                           <Badge variant="unsold">UNSOLD</Badge>

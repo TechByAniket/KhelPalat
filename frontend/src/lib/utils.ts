@@ -5,28 +5,37 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
-export function formatCurrency(amount: number | null | undefined): string {
+export function formatCurrencyValue(amount: number | null | undefined): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) {
-    return "₹0";
+    return "0";
   }
   return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
     maximumFractionDigits: 0,
   }).format(amount);
 }
 
-export function formatCompactCurrency(amount: number | null | undefined): string {
+export function formatCompactCurrencyValue(amount: number | null | undefined): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) {
-    return "₹0";
+    return "0";
   }
   if (amount >= 10000000) {
-    return `₹${(amount / 10000000).toFixed(2).replace(/\.00$/, "")} Cr`;
+    return `${(amount / 10000000).toFixed(2).replace(/\.00$/, "")} Cr`;
   }
   if (amount >= 100000) {
-    return `₹${(amount / 100000).toFixed(2).replace(/\.00$/, "")} L`;
+    return `${(amount / 100000).toFixed(2).replace(/\.00$/, "")} L`;
   }
-  return formatCurrency(amount);
+  return formatCurrencyValue(amount);
+}
+
+export function formatCurrency(amount: number | null | undefined): string {
+  if (amount === null || amount === undefined || Number.isNaN(amount)) {
+    return "0";
+  }
+  return formatCurrencyValue(amount);
+}
+
+export function formatCompactCurrency(amount: number | null | undefined): string {
+  return formatCompactCurrencyValue(amount);
 }
 
 export function getInitials(name: string | null | undefined): string {
