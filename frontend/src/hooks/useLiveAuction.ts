@@ -38,11 +38,26 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
   const [bidPulseKey, setBidPulseKey] = useState(0);
   const [outcomeBanner, setOutcomeBanner] = useState<LotOutcomeBanner | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
 
   const socketRef = useRef<ReturnType<typeof createAuctionSocket> | null>(null);
   const latestStateRef = useRef<LiveAuctionState | null>(null);
+  const mutatingRef = useRef(false);
 
   const applyServerState = useCallback((next: LiveAuctionState) => {
+    const prev = latestStateRef.current;
+    if (
+      prev &&
+      prev.serverTime === next.serverTime &&
+      prev.auction.status === next.auction.status &&
+      prev.auction.currentLotId === next.auction.currentLotId &&
+      prev.auction.currentLot?.currentBid === next.auction.currentLot?.currentBid &&
+      prev.auction.currentLot?.highestBidTeamId ===
+        next.auction.currentLot?.highestBidTeamId
+    ) {
+      return;
+    }
+
     latestStateRef.current = next;
     setLiveState(next);
     if (next.serverTime) {
@@ -407,8 +422,10 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         | "reset",
       body?: unknown
     ) => {
-      if (!effectiveLeagueId) return;
+      if (!effectiveLeagueId || mutatingRef.current) return;
+      mutatingRef.current = true;
       setIsMutating(true);
+      setPendingAction(endpoint);
       try {
         const res = await api.post<
           LiveAuctionState & { state?: LiveAuctionState }
@@ -417,24 +434,28 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
         if (nextState?.auction) {
           applyServerState(nextState);
         }
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: ["auctions", effectiveLeagueId],
-          }),
-          ...(endpoint === "reset" ||
+
+        // Background invalidation for active queries so next-player controls unlock immediately
+        void queryClient.invalidateQueries({
+          queryKey: ["auctions", effectiveLeagueId],
+          refetchType: "active",
+        });
+        if (
+          endpoint === "reset" ||
           endpoint === "sold" ||
           endpoint === "unsold" ||
           endpoint === "complete"
-            ? [
-                queryClient.invalidateQueries({
-                  queryKey: ["teams", effectiveLeagueId],
-                }),
-                queryClient.invalidateQueries({
-                  queryKey: ["players", effectiveLeagueId],
-                }),
-              ]
-            : []),
-        ]);
+        ) {
+          void queryClient.invalidateQueries({
+            queryKey: ["teams", effectiveLeagueId],
+            refetchType: "active",
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ["players", effectiveLeagueId],
+            refetchType: "active",
+          });
+        }
+
         if (endpoint === "override-bid") {
           toast.success("Manual bid correction applied");
         } else if (endpoint === "undo-bid") {
@@ -447,6 +468,8 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
           err instanceof ApiError ? err.message : "Action could not be completed"
         );
       } finally {
+        mutatingRef.current = false;
+        setPendingAction(null);
         setIsMutating(false);
       }
     },
@@ -462,6 +485,7 @@ export function useLiveAuction(leagueId: string | null, auctionId: string) {
     bidPulseKey,
     outcomeBanner,
     isMutating,
+    pendingAction,
     placeBid,
     runLifecycleAction,
   };

@@ -94,19 +94,6 @@ export function broadcastLotFinalized(
     });
   }
 
-  if (result.nextLotId && result.state.auction.currentLot) {
-    emitToAuctionRoom(auctionId, "auction:player_changed", {
-      auctionId,
-      currentLot: result.state.auction.currentLot,
-    });
-    emitToAuctionRoom(auctionId, "auction:timer_updated", {
-      auctionId,
-      lotId: result.state.auction.currentLot.id,
-      deadlineAt: result.state.auction.currentLot.deadlineAt,
-      serverTime: result.state.serverTime,
-    });
-  }
-
   if (result.auctionCompleted) {
     emitToAuctionRoom(auctionId, "auction:completed", {
       auctionId,

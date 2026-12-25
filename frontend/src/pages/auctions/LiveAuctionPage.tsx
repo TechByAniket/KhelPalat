@@ -67,6 +67,7 @@ export function LiveAuctionPage() {
     bidPulseKey,
     outcomeBanner,
     isMutating,
+    pendingAction,
     placeBid,
     runLifecycleAction,
   } = useLiveAuction(resolvedLeagueId, auctionId);
@@ -892,6 +893,7 @@ export function LiveAuctionPage() {
                           variant="destructive"
                           size="md"
                           disabled={isMutating}
+                          loading={isMutating && pendingAction === "unsold"}
                           onClick={() =>
                             void runLifecycleAction("unsold", {
                               lotId: currentLot.id,
@@ -906,7 +908,11 @@ export function LiveAuctionPage() {
                           variant="success"
                           size="md"
                           disabled={!currentLot.highestBidTeamId || isMutating}
-                          loading={isMutating && biddingTeamId === null}
+                          loading={
+                            isMutating &&
+                            (pendingAction === "sold" ||
+                              (biddingTeamId === null && pendingAction === null))
+                          }
                           onClick={() =>
                             void runLifecycleAction("sold", {
                               lotId: currentLot.id,

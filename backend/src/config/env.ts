@@ -7,7 +7,10 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),
   JWT_EXPIRES_IN: z.string().min(1).default("7d"),
-  FRONTEND_ORIGIN: z.string().min(1).default("http://localhost:5173"),
+  FRONTEND_ORIGIN: z
+    .string()
+    .min(1)
+    .default("https://khelpalat.vercel.app,http://localhost:5173"),
   SUPABASE_URL: z.string().url().optional().or(z.literal("")),
   SUPABASE_BUCKET_NAME: z.string().min(1).default("spl-players-photos"),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional().or(z.literal("")),
@@ -64,10 +67,17 @@ export function resolveSupabaseStorageConfig(): {
   };
 }
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://khelpalat.vercel.app",
+  "http://localhost:5173",
+];
+
 export function getAllowedOrigins(): string[] {
-  return env.FRONTEND_ORIGIN.split(",")
-    .map((origin) => origin.trim().replace(/\/$/, ""))
+  const configured = env.FRONTEND_ORIGIN.split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
     .filter(Boolean);
+
+  return Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]));
 }
 
 const DEV_ALLOWED_ORIGIN_PATTERNS = [

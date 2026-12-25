@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { CurrencyAmount } from "@/components/ui/CurrencyAmount";
 import { getInitials } from "@/lib/utils";
@@ -416,7 +416,7 @@ function CelebrationParticleCanvas({
   );
 }
 
-export function OutcomeTransitionOverlay({
+export const OutcomeTransitionOverlay = memo(function OutcomeTransitionOverlay({
   phase,
   data,
   reducedMotion,
@@ -782,7 +782,7 @@ export function OutcomeTransitionOverlay({
   return typeof document !== "undefined"
     ? createPortal(overlayContent, document.body)
     : overlayContent;
-}
+});
 
 export const SoldTransitionOverlay = OutcomeTransitionOverlay;
 export type SoldCelebrationData = OutcomeCelebrationData;

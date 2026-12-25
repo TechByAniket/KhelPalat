@@ -1003,6 +1003,30 @@ export interface FinalizeLotResult {
   state: Awaited<ReturnType<typeof getLiveAuctionState>>;
 }
 
+interface LockedFinalizeAuctionRow {
+  auctionId: string;
+  auctionStatus: AuctionStatus;
+  currentLotId: string | null;
+  timerSeconds: number;
+  maxSquadSize: number | null;
+}
+
+interface LockedFinalizeLotRow {
+  lotId: string;
+  playerId: string;
+  lotStatus: LotStatus;
+  currentBid: bigint;
+  highestBidTeamId: string | null;
+  deadlineAt: Date | null;
+  playerName: string;
+}
+
+interface LockedFinalizeTeamRow {
+  id: string;
+  remainingPurse: bigint;
+  squadSize: number;
+}
+
 export async function finalizeCurrentLot(
   leagueId: string,
   auctionId: string,
@@ -1022,20 +1046,27 @@ export async function finalizeCurrentLot(
 
   const txResult = await prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`
-        SELECT id FROM auctions WHERE id = ${auctionId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+      // Round-trip 1: Lock auction row FOR UPDATE so we read the latest committed current_lot_id cleanly
+      const auctionRows = await tx.$queryRaw<LockedFinalizeAuctionRow[]>`
+        SELECT
+          a.id AS "auctionId",
+          a.status AS "auctionStatus",
+          a.current_lot_id AS "currentLotId",
+          a.timer_seconds AS "timerSeconds",
+          a.max_squad_size AS "maxSquadSize"
+        FROM auctions a
+        WHERE a.id = ${auctionId}::uuid AND a.league_id = ${leagueId}::uuid
+        FOR UPDATE
       `;
 
-      const auction = await tx.auction.findFirst({
-        where: { id: auctionId, leagueId },
-      });
-
-      if (!auction) {
+      if (auctionRows.length === 0) {
         if (fromTimer) return null;
         throw new AppError("Auction not found in this league", 404, "AUCTION_NOT_FOUND");
       }
 
-      if (auction.status !== AuctionStatus.LIVE) {
+      const auction = auctionRows[0];
+
+      if (auction.auctionStatus !== AuctionStatus.LIVE) {
         if (fromTimer) return null;
         throw new AppError("Auction is not live", 400, "AUCTION_NOT_LIVE");
       }
@@ -1050,35 +1081,51 @@ export async function finalizeCurrentLot(
         throw new AppError("Active player lot has changed", 409, "STALE_LOT");
       }
 
-      await tx.$queryRaw`
-        SELECT id FROM auction_lots WHERE id = ${auction.currentLotId}::uuid FOR UPDATE
+      // Round-trip 2: Lock active lot row + read player name using a fresh snapshot after acquiring auction lock
+      const lotRows = await tx.$queryRaw<LockedFinalizeLotRow[]>`
+        SELECT
+          al.id AS "lotId",
+          al.player_id AS "playerId",
+          al.status AS "lotStatus",
+          al.current_bid AS "currentBid",
+          al.highest_bid_team_id AS "highestBidTeamId",
+          (al.deadline_at AT TIME ZONE 'UTC') AS "deadlineAt",
+          p.name AS "playerName"
+        FROM auction_lots al
+        INNER JOIN players p ON p.id = al.player_id
+        WHERE al.id = ${auction.currentLotId}::uuid
+        FOR UPDATE OF al
       `;
 
-      const lot = await tx.auctionLot.findUnique({
-        where: { id: auction.currentLotId },
-        include: {
-          player: { select: { id: true, name: true } },
-        },
-      });
-
-      if (!lot || lot.status !== LotStatus.ACTIVE) {
+      if (lotRows.length === 0) {
         if (fromTimer) return null;
         throw new AppError("Active lot is already finalized", 400, "LOT_NOT_ACTIVE");
       }
 
-      if (fromTimer && (!lot.deadlineAt || auction.timerSeconds <= 0)) {
+      const row = {
+        ...auction,
+        ...lotRows[0],
+      };
+
+      if (row.lotStatus !== LotStatus.ACTIVE) {
+        if (fromTimer) return null;
+        throw new AppError("Active lot is already finalized", 400, "LOT_NOT_ACTIVE");
+      }
+
+      if (fromTimer && (!row.deadlineAt || row.timerSeconds <= 0)) {
         return null;
       }
 
-      if (fromTimer && lot.deadlineAt && lot.deadlineAt.getTime() > Date.now()) {
+      if (fromTimer && row.deadlineAt && row.deadlineAt.getTime() > Date.now()) {
         return {
           rescheduleOnly: true as const,
-          lotId: lot.id,
-          deadlineAt: lot.deadlineAt,
+          lotId: row.lotId,
+          deadlineAt: row.deadlineAt,
         };
       }
 
-      const hasWinningBid = Boolean(lot.highestBidTeamId && lot.currentBid > 0n);
+      const currentBid = row.currentBid ?? 0n;
+      const hasWinningBid = Boolean(row.highestBidTeamId && currentBid > 0n);
 
       if (forceOutcome === "SOLD" && !hasWinningBid) {
         throw new AppError(
@@ -1098,16 +1145,25 @@ export async function finalizeCurrentLot(
       let winningTeamId: string | null = null;
       let finalPrice: bigint | null = null;
 
-      if (outcome === "SOLD" && lot.highestBidTeamId) {
-        await tx.$queryRaw`
-          SELECT id FROM teams WHERE id = ${lot.highestBidTeamId}::uuid FOR UPDATE
+      if (outcome === "SOLD" && row.highestBidTeamId) {
+        // Round-trip 2: Lock team row + compute squadSize in 1 query
+        const teamRows = await tx.$queryRaw<LockedFinalizeTeamRow[]>`
+          SELECT
+            t.id,
+            t.remaining_purse AS "remainingPurse",
+            ((SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) + CASE WHEN t.captain_id IS NOT NULL THEN 1 ELSE 0 END) AS "squadSize"
+          FROM teams t
+          WHERE t.id = ${row.highestBidTeamId}::uuid
+          FOR UPDATE OF t
         `;
 
-        const team = await tx.team.findUniqueOrThrow({
-          where: { id: lot.highestBidTeamId },
-        });
+        if (teamRows.length === 0) {
+          throw new AppError("Winning team not found", 404, "TEAM_NOT_FOUND");
+        }
 
-        if (team.remainingPurse < lot.currentBid) {
+        const team = teamRows[0];
+
+        if (team.remainingPurse < currentBid) {
           throw new AppError(
             "Winning team no longer has sufficient purse",
             400,
@@ -1115,79 +1171,77 @@ export async function finalizeCurrentLot(
           );
         }
 
-        if (auction.maxSquadSize !== null) {
-          const currentSquadSize =
-            (await tx.player.count({
-              where: { soldToTeamId: team.id },
-            })) + (team.captainId ? 1 : 0);
-          if (currentSquadSize >= auction.maxSquadSize) {
-            throw new AppError(
-              "Winning team has reached maximum squad size",
-              400,
-              "MAX_SQUAD_SIZE_REACHED"
-            );
-          }
+        if (row.maxSquadSize !== null && team.squadSize >= row.maxSquadSize) {
+          throw new AppError(
+            "Winning team has reached maximum squad size",
+            400,
+            "MAX_SQUAD_SIZE_REACHED"
+          );
         }
 
-        await tx.team.update({
-          where: { id: team.id },
-          data: {
-            remainingPurse: team.remainingPurse - lot.currentBid,
-          },
-        });
+        const txDescription = `Acquired ${row.playerName ?? "Player"}`;
 
-        await tx.teamTransaction.create({
-          data: {
-            teamId: team.id,
-            auctionLotId: lot.id,
-            amount: lot.currentBid,
-            transactionType: TransactionType.PLAYER_PURCHASE,
-            description: `Acquired ${lot.player.name}`,
-          },
-        });
-
-        await tx.auctionLot.update({
-          where: { id: lot.id },
-          data: {
-            status: LotStatus.SOLD,
-            winningTeamId: team.id,
-            finalPrice: lot.currentBid,
-            deadlineAt: null,
-            pausedRemainingMs: null,
-          },
-        });
-
-        await tx.player.update({
-          where: { id: lot.playerId },
-          data: {
-            status: PlayerStatus.SOLD,
-            soldPrice: lot.currentBid,
-            soldToTeamId: team.id,
-          },
-        });
+        // Round-trip 3 (SOLD): Single atomic CTE updates team purse, logs transaction, marks lot SOLD & player SOLD
+        await tx.$executeRaw`
+          WITH
+            debited_team AS (
+              UPDATE teams
+              SET remaining_purse = remaining_purse - ${currentBid}::bigint,
+                  updated_at = (NOW() AT TIME ZONE 'UTC')
+              WHERE id = ${team.id}::uuid
+            ),
+            logged_tx AS (
+              INSERT INTO team_transactions (id, team_id, auction_lot_id, amount, transaction_type, description, created_at)
+              VALUES (
+                gen_random_uuid(),
+                ${team.id}::uuid,
+                ${row.lotId}::uuid,
+                ${currentBid}::bigint,
+                'PLAYER_PURCHASE'::"TransactionType",
+                ${txDescription},
+                (NOW() AT TIME ZONE 'UTC')
+              )
+            ),
+            finalized_lot AS (
+              UPDATE auction_lots
+              SET status = 'SOLD'::"LotStatus",
+                  winning_team_id = ${team.id}::uuid,
+                  final_price = ${currentBid}::bigint,
+                  deadline_at = NULL,
+                  paused_remaining_ms = NULL,
+                  updated_at = (NOW() AT TIME ZONE 'UTC')
+              WHERE id = ${row.lotId}::uuid
+            )
+          UPDATE players
+          SET status = 'SOLD'::"PlayerStatus",
+              sold_price = ${currentBid}::bigint,
+              sold_to_team_id = ${team.id}::uuid,
+              updated_at = (NOW() AT TIME ZONE 'UTC')
+          WHERE id = ${row.playerId}::uuid
+        `;
 
         winningTeamId = team.id;
-        finalPrice = lot.currentBid;
+        finalPrice = currentBid;
       } else {
-        await tx.auctionLot.update({
-          where: { id: lot.id },
-          data: {
-            status: LotStatus.UNSOLD,
-            winningTeamId: null,
-            finalPrice: null,
-            deadlineAt: null,
-            pausedRemainingMs: null,
-          },
-        });
-
-        await tx.player.update({
-          where: { id: lot.playerId },
-          data: {
-            status: PlayerStatus.UNSOLD,
-            soldPrice: null,
-            soldToTeamId: null,
-          },
-        });
+        // Round-trip 3 (UNSOLD): Single atomic CTE marks lot UNSOLD & player UNSOLD
+        await tx.$executeRaw`
+          WITH finalized_lot AS (
+            UPDATE auction_lots
+            SET status = 'UNSOLD'::"LotStatus",
+                winning_team_id = NULL,
+                final_price = NULL,
+                deadline_at = NULL,
+                paused_remaining_ms = NULL,
+                updated_at = (NOW() AT TIME ZONE 'UTC')
+            WHERE id = ${row.lotId}::uuid
+          )
+          UPDATE players
+          SET status = 'UNSOLD'::"PlayerStatus",
+              sold_price = NULL,
+              sold_to_team_id = NULL,
+              updated_at = (NOW() AT TIME ZONE 'UTC')
+          WHERE id = ${row.playerId}::uuid
+        `;
       }
 
       let nextLotId: string | null = null;
@@ -1200,34 +1254,39 @@ export async function finalizeCurrentLot(
         if (nextLot) {
           nextLotId = nextLot.id;
           nextDeadlineAt =
-            auction.timerSeconds > 0
-              ? new Date(Date.now() + auction.timerSeconds * 1000)
+            row.timerSeconds > 0
+              ? new Date(Date.now() + row.timerSeconds * 1000)
               : null;
+          const nextDeadlineIso = nextDeadlineAt ? nextDeadlineAt.toISOString() : null;
 
-          await tx.auctionLot.update({
-            where: { id: nextLot.id },
-            data: {
-              status: LotStatus.ACTIVE,
-              currentBid: 0n,
-              highestBidTeamId: null,
-              deadlineAt: nextDeadlineAt,
-              pausedRemainingMs: null,
-            },
-          });
-
-          await tx.player.update({
-            where: { id: nextLot.playerId },
-            data: { status: PlayerStatus.IN_AUCTION },
-          });
-
-          await tx.auction.update({
-            where: { id: auction.id },
-            data: { currentLotId: nextLot.id },
-          });
+          // Single atomic CTE activates next lot, sets player IN_AUCTION, and updates auction.current_lot_id
+          await tx.$executeRaw`
+            WITH
+              activated_lot AS (
+                UPDATE auction_lots
+                SET status = 'ACTIVE'::"LotStatus",
+                    current_bid = 0,
+                    highest_bid_team_id = NULL,
+                    deadline_at = ${nextDeadlineIso}::timestamp,
+                    paused_remaining_ms = NULL,
+                    updated_at = (NOW() AT TIME ZONE 'UTC')
+                WHERE id = ${nextLot.id}::uuid
+              ),
+              activated_player AS (
+                UPDATE players
+                SET status = 'IN_AUCTION'::"PlayerStatus",
+                    updated_at = (NOW() AT TIME ZONE 'UTC')
+                WHERE id = ${nextLot.playerId}::uuid
+              )
+            UPDATE auctions
+            SET current_lot_id = ${nextLot.id}::uuid,
+                updated_at = (NOW() AT TIME ZONE 'UTC')
+            WHERE id = ${row.auctionId}::uuid
+          `;
         } else {
           auctionCompleted = true;
           await tx.auction.update({
-            where: { id: auction.id },
+            where: { id: row.auctionId },
             data: {
               status: AuctionStatus.COMPLETED,
               currentLotId: null,
@@ -1237,7 +1296,7 @@ export async function finalizeCurrentLot(
         }
       } else {
         await tx.auction.update({
-          where: { id: auction.id },
+          where: { id: row.auctionId },
           data: { currentLotId: null },
         });
       }
@@ -1245,8 +1304,8 @@ export async function finalizeCurrentLot(
       return {
         rescheduleOnly: false as const,
         outcome,
-        lotId: lot.id,
-        playerId: lot.playerId,
+        lotId: row.lotId,
+        playerId: row.playerId,
         winningTeamId,
         finalPrice: finalPrice !== null ? Number(finalPrice) : null,
         nextLotId,
@@ -1256,7 +1315,7 @@ export async function finalizeCurrentLot(
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-      timeout: 10000,
+      timeout: 15000,
     }
   );
 

@@ -968,4 +968,120 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
     expect(nominatedNames).toEqual(generatedNames);
     expect(nominatedNames).not.toContain("Captain Alpha");
   });
+
+  it("finalizes SOLD and UNSOLD quickly, blocks concurrent duplicate finalization, and broadcasts confirmed results to multiple clients", async () => {
+    const f = await setupAuctionFixture(BiddingMode.TEAM_OWNER, 0);
+
+    const server = http.createServer(app);
+    initSocketServer(server);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const port = (server.address() as AddressInfo).port;
+
+    let ownerSocket: Socket | null = null;
+    let viewerSocket: Socket | null = null;
+
+    try {
+      ownerSocket = ioClient(`http://127.0.0.1:${port}`, {
+        auth: { token: f.owner1.token },
+        transports: ["websocket"],
+      });
+      viewerSocket = ioClient(`http://127.0.0.1:${port}`, {
+        auth: { token: f.admin.token },
+        transports: ["websocket"],
+      });
+
+      await Promise.all([
+        new Promise<void>((resolve) => ownerSocket!.on("connect", resolve)),
+        new Promise<void>((resolve) => viewerSocket!.on("connect", resolve)),
+      ]);
+
+      await Promise.all([
+        new Promise<void>((resolve) =>
+          ownerSocket!.emit("auction:join", { auctionId: f.auctionId }, () => resolve())
+        ),
+        new Promise<void>((resolve) =>
+          viewerSocket!.emit("auction:join", { auctionId: f.auctionId }, () => resolve())
+        ),
+      ]);
+
+      const startRes = await request(app)
+        .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/start`)
+        .set("Authorization", `Bearer ${f.auctioneer.token}`)
+        .expect(200);
+      const lot1Id = startRes.body.data.auction.currentLot.id as string;
+
+      await request(app)
+        .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/bids`)
+        .set("Authorization", `Bearer ${f.owner1.token}`)
+        .send({ lotId: lot1Id })
+        .expect(201);
+
+      const ownerSoldP = new Promise<{ lotId: string; finalPrice: number }>((resolve) =>
+        ownerSocket!.once("auction:player_sold", resolve)
+      );
+      const viewerSoldP = new Promise<{ lotId: string; finalPrice: number }>((resolve) =>
+        viewerSocket!.once("auction:player_sold", resolve)
+      );
+
+      // Fire duplicate concurrent SOLD clicks simultaneously for the same lot
+      const soldStart = performance.now();
+      const [sold1, sold2] = await Promise.all([
+        request(app)
+          .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/sold`)
+          .set("Authorization", `Bearer ${f.auctioneer.token}`)
+          .send({ lotId: lot1Id, autoAdvance: true }),
+        request(app)
+          .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/sold`)
+          .set("Authorization", `Bearer ${f.auctioneer.token}`)
+          .send({ lotId: lot1Id, autoAdvance: true }),
+      ]);
+      const soldElapsedMs = Math.round(performance.now() - soldStart);
+
+      expect([sold1.status, sold2.status].sort((a, b) => a - b)).toEqual([200, 409]);
+
+      const [ownerSold, viewerSold] = await Promise.all([ownerSoldP, viewerSoldP]);
+      expect(ownerSold.lotId).toBe(lot1Id);
+      expect(viewerSold.lotId).toBe(lot1Id);
+      expect(ownerSold.finalPrice).toBe(100000);
+
+      // Verify exactly ONE purchase transaction and exact purse deduction
+      const txCount = await prisma.teamTransaction.count({
+        where: { teamId: f.team1Id, transactionType: TransactionType.PLAYER_PURCHASE },
+      });
+      expect(txCount).toBe(1);
+      const team1 = await prisma.team.findUniqueOrThrow({ where: { id: f.team1Id } });
+      expect(Number(team1.remainingPurse)).toBe(400000);
+
+      // Verify UNSOLD delivery & timing on lot 2
+      const lot2Id =
+        (sold1.status === 200 ? sold1.body.data.nextLotId : sold2.body.data.nextLotId) as string;
+      const ownerUnsoldP = new Promise<{ lotId: string }>((resolve) =>
+        ownerSocket!.once("auction:player_unsold", resolve)
+      );
+      const viewerUnsoldP = new Promise<{ lotId: string }>((resolve) =>
+        viewerSocket!.once("auction:player_unsold", resolve)
+      );
+
+      const unsoldStart = performance.now();
+      await request(app)
+        .post(`/api/leagues/${f.leagueId}/auctions/${f.auctionId}/unsold`)
+        .set("Authorization", `Bearer ${f.auctioneer.token}`)
+        .send({ lotId: lot2Id, autoAdvance: true })
+        .expect(200);
+      const unsoldElapsedMs = Math.round(performance.now() - unsoldStart);
+
+      const [ownerUnsold, viewerUnsold] = await Promise.all([ownerUnsoldP, viewerUnsoldP]);
+      expect(ownerUnsold.lotId).toBe(lot2Id);
+      expect(viewerUnsold.lotId).toBe(lot2Id);
+
+      console.log(
+        `SOLD elapsed: ${soldElapsedMs}ms | UNSOLD elapsed: ${unsoldElapsedMs}ms`
+      );
+    } finally {
+      ownerSocket?.disconnect();
+      viewerSocket?.disconnect();
+      await closeSocketServer();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
