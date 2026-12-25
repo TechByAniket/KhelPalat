@@ -265,7 +265,7 @@ export function PublicDisplayPage() {
   }, [currentLot?.id, targetPrice, bidPulseKey, reducedMotion]);
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-kp-bg text-kp-text">
+    <div className="relative flex min-h-screen w-screen flex-col overflow-x-hidden overflow-y-auto bg-kp-bg text-kp-text md:h-screen md:overflow-hidden">
       <style>{`
         @keyframes kpTeamUpdate {
           0% { opacity: 0.55; transform: translateY(6px) scale(0.97); }
@@ -294,11 +294,11 @@ export function PublicDisplayPage() {
       )}
 
       {/* Minimal Floating Broadcast Status (top-right corner, no navbar) */}
-      <div className="fixed right-5 top-4 z-30 flex items-center gap-2.5 sm:right-8 sm:top-6">
+      <div className="fixed right-3 top-3 z-30 flex items-center gap-2 sm:right-8 sm:top-6 sm:gap-2.5">
         {auction && currentLot && !isUnlimitedTime && (
           <div
             className={cn(
-              "hidden items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums backdrop-blur-md sm:inline-flex",
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold tabular-nums backdrop-blur-md sm:px-3 sm:text-xs",
               timerTone
             )}
           >
@@ -380,25 +380,25 @@ export function PublicDisplayPage() {
         />
       )}
 
-      {/* Main Full-Screen Projector Composition (strict 100vh fit, no scroll) */}
-      <main className="relative z-10 mx-auto flex h-full w-full max-w-6xl flex-1 flex-col justify-center overflow-hidden px-6 py-4 sm:px-10 sm:py-5 lg:px-14 lg:py-6">
+      {/* Main Full-Screen Projector Composition (scrolls gracefully on mobile, strict 100vh on md+) */}
+      <main className="relative z-10 mx-auto flex min-h-full w-full max-w-6xl flex-1 flex-col justify-start px-4 pb-6 pt-14 md:h-full md:justify-center md:overflow-hidden md:px-10 md:py-5 lg:px-14 lg:py-6">
         {/* League Identity Lockup integrated naturally above central spotlight */}
         {activeLeague && (
-          <div className="mb-5 flex shrink-0 flex-col items-center justify-center text-center sm:mb-6">
-            <div className="inline-flex flex-col items-center gap-2.5 sm:flex-row sm:gap-5">
+          <div className="mb-4 flex shrink-0 flex-col items-center justify-center text-center sm:mb-6">
+            <div className="inline-flex flex-col items-center gap-2 sm:flex-row sm:gap-5">
               {activeLeague.logoUrl ? (
                 <img
                   src={activeLeague.logoUrl}
                   alt={activeLeague.name}
-                  className="h-20 w-auto max-w-[13rem] shrink-0 object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)] sm:h-24 lg:h-28"
+                  className="h-14 w-auto max-w-[10rem] shrink-0 object-contain drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)] sm:h-24 sm:max-w-[13rem] lg:h-28"
                 />
               ) : (
-                <span className="text-3xl font-extrabold tracking-tight text-kp-text-secondary sm:text-4xl">
+                <span className="text-2xl font-extrabold tracking-tight text-kp-text-secondary sm:text-4xl">
                   {getInitials(activeLeague.name)}
                 </span>
               )}
               <div className="text-center sm:text-left">
-                <div className="text-xl font-bold tracking-tight text-kp-text/95 sm:text-2xl lg:text-3xl">
+                <div className="text-lg font-bold tracking-tight text-kp-text/95 sm:text-2xl lg:text-3xl">
                   {activeLeague.name}
                 </div>
                 {(auction?.name || activeLeague.season) && (
@@ -444,13 +444,13 @@ export function PublicDisplayPage() {
         ) : (
           <section
             aria-label="Live player auction stage"
-            className="mx-auto w-full max-w-5xl shrink-0 rounded-3xl border-0 bg-kp-surface/90 px-6 py-5 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.92)] sm:px-10 sm:py-6 lg:px-14 lg:py-8"
+            className="mx-auto w-full max-w-5xl shrink-0 rounded-3xl border-0 bg-kp-surface/90 px-4 py-5 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.92)] sm:px-10 sm:py-6 lg:px-14 lg:py-8"
           >
-            <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 lg:gap-14">
+            <div className="grid grid-cols-1 items-center gap-5 md:grid-cols-2 md:gap-8 lg:gap-14">
               {/* LEFT SIDE – Player Portrait + Attached Role Capsule + Name */}
               <div className="flex flex-col items-center">
                 <div className="relative flex flex-col items-center">
-                  <div className="relative h-72 w-56 overflow-hidden rounded-2xl border border-kp-border-strong bg-kp-surface-elevated shadow-[0_20px_50px_-14px_rgba(0,0,0,0.85)] sm:h-80 sm:w-64 lg:h-[24rem] lg:w-[19rem]">
+                  <div className="relative h-56 w-44 overflow-hidden rounded-2xl border border-kp-border-strong bg-kp-surface-elevated shadow-[0_20px_50px_-14px_rgba(0,0,0,0.85)] sm:h-72 sm:w-56 md:h-80 md:w-64 lg:h-[24rem] lg:w-[19rem]">
                     {currentLot.player.imageUrl ? (
                       <img
                         src={currentLot.player.imageUrl}
@@ -487,7 +487,7 @@ export function PublicDisplayPage() {
 
                 <div
                   className={cn(
-                    "mt-3 origin-center text-5xl font-extrabold leading-none tracking-tight tabular-nums transition-all duration-300 ease-out md:origin-left sm:text-6xl lg:text-[4.75rem] xl:text-[5.5rem]",
+                    "mt-2 origin-center text-4xl font-extrabold leading-none tracking-tight tabular-nums transition-all duration-300 ease-out sm:mt-3 md:origin-left sm:text-6xl lg:text-[4.75rem] xl:text-[5.5rem]",
                     hasBid
                       ? priceHighlight
                         ? "scale-[1.045] text-kp-emerald drop-shadow-[0_0_40px_rgba(16,185,129,0.42)]"
@@ -499,7 +499,7 @@ export function PublicDisplayPage() {
                 </div>
 
                 {/* Highest-Bidding Team: Large Dominant Logo + Smaller Team Name */}
-                <div className="mt-6 w-full border-t border-kp-border pt-5">
+                <div className="mt-4 w-full border-t border-kp-border pt-4 sm:mt-6 sm:pt-5">
                   {leadingTeam ? (
                     <div
                       key={`team-${leadingTeam.id}`}
@@ -511,13 +511,13 @@ export function PublicDisplayPage() {
                                 "kpTeamUpdate 280ms cubic-bezier(0.22, 1, 0.36, 1)",
                             }
                       }
-                      className="flex flex-col items-center gap-4 md:flex-row md:items-center md:gap-5"
+                      className="flex flex-col items-center gap-3 sm:gap-4 md:flex-row md:items-center md:gap-5"
                     >
                       {leadingTeamLogo ? (
                         <img
                           src={leadingTeamLogo}
                           alt={leadingTeam.name}
-                          className="h-28 w-auto max-w-[11rem] shrink-0 object-contain drop-shadow-[0_14px_32px_rgba(0,0,0,0.8)] sm:h-32 sm:max-w-[13rem] lg:h-36 lg:max-w-[15rem]"
+                          className="h-20 w-auto max-w-[9rem] shrink-0 object-contain drop-shadow-[0_14px_32px_rgba(0,0,0,0.8)] sm:h-32 sm:max-w-[13rem] lg:h-36 lg:max-w-[15rem]"
                         />
                       ) : (
                         <span className="shrink-0 text-4xl font-extrabold tracking-tight text-kp-emerald sm:text-5xl">

@@ -90,6 +90,8 @@ export function LiveAuctionPage() {
 
   const matchedLeague = leagues.find((l) => l.id === effectiveLeagueId);
   const myLeagueRole = matchedLeague?.members?.[0]?.role;
+  const isAuctioneer =
+    user?.role === "AUCTIONEER" || myLeagueRole === "AUCTIONEER";
   const canControlAuction =
     user?.role === "ADMIN" ||
     user?.role === "AUCTIONEER" ||
@@ -240,10 +242,10 @@ export function LiveAuctionPage() {
         <div className="flex flex-wrap items-center gap-2">
           <StatusIndicator status={connectionStatus} />
           {auction && (
-            <Link to={`/auctions/${auction.id}/display`}>
+            <Link to={`/auctions/${auction.id}/display`} className="hidden sm:inline-flex">
               <Button size="sm" variant="outline">
                 <Monitor className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Projector View</span>
+                <span>Projector View</span>
               </Button>
             </Link>
           )}
@@ -268,6 +270,16 @@ export function LiveAuctionPage() {
         />
       ) : (
         <div className="space-y-5 pb-24 lg:pb-0">
+          {/* Mobile Projector View Button (kept outside crowded top navbar on small screens) */}
+          <div className="sm:hidden">
+            <Link to={`/auctions/${auction.id}/display`} className="block">
+              <Button size="sm" variant="outline" className="w-full justify-center">
+                <Monitor className="h-4 w-4" />
+                Projector View
+              </Button>
+            </Link>
+          </div>
+
           {/* Control Strip + Status Banner */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kp-border bg-kp-surface px-4 py-3">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -464,23 +476,23 @@ export function LiveAuctionPage() {
                 <>
                   {/* Active Player + Current Bid Hero + Countdown */}
                   <Card variant="elevated" padding="lg">
-                    <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+                    <div className="flex flex-col gap-4 sm:gap-6 md:flex-row md:items-center md:justify-between">
                       {/* Active Player Identity */}
-                      <div className="flex items-start gap-4">
+                      <div className="flex min-w-0 items-start gap-3.5 sm:gap-4">
                         {currentLot.player.imageUrl ? (
                           <img
                             src={currentLot.player.imageUrl}
                             alt={currentLot.player.name}
-                            className="h-20 w-20 shrink-0 rounded-2xl border border-kp-border-strong object-cover"
+                            className="h-16 w-16 shrink-0 rounded-2xl border border-kp-border-strong object-cover sm:h-20 sm:w-20"
                           />
                         ) : (
-                          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-kp-border-strong bg-kp-surface text-xl font-bold text-kp-text">
+                          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-kp-border-strong bg-kp-surface text-lg font-bold text-kp-text sm:h-20 sm:w-20 sm:text-xl">
                             {getInitials(currentLot.player.name)}
                           </div>
                         )}
 
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                             <Badge variant="active">Lot #{currentLot.lotNumber}</Badge>
                             <Badge variant="neutral">{currentLot.player.role}</Badge>
                             {currentLot.player.category && (
@@ -489,7 +501,7 @@ export function LiveAuctionPage() {
                               </Badge>
                             )}
                           </div>
-                          <h2 className="mt-2 text-2xl font-bold tracking-tight text-kp-text md:text-[32px]">
+                          <h2 className="mt-1.5 truncate text-xl font-bold tracking-tight text-kp-text sm:mt-2 sm:text-2xl md:text-[32px]">
                             {currentLot.player.name}
                           </h2>
                           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-kp-text-secondary tabular-nums">
@@ -703,9 +715,9 @@ export function LiveAuctionPage() {
                         })}
                       </div>
 
-                      <div className="mt-4 flex flex-col gap-2.5 rounded-xl border border-kp-border bg-kp-surface-muted px-3.5 py-3 sm:flex-row sm:items-end sm:justify-between">
-                        <div className="flex flex-wrap items-end gap-2">
-                          <div>
+                      <div className="mt-4 flex flex-col gap-3 rounded-xl border border-kp-border bg-kp-surface-muted px-3.5 py-3 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="grid w-full grid-cols-1 gap-2.5 sm:flex sm:flex-1 sm:flex-wrap sm:items-end sm:gap-2">
+                          <div className="w-full sm:w-auto sm:min-w-[11rem]">
                             <label
                               htmlFor="auctioneer-jump-team"
                               className="mb-1 block text-[11px] font-medium text-kp-text-muted"
@@ -716,7 +728,7 @@ export function LiveAuctionPage() {
                               id="auctioneer-jump-team"
                               value={selectedTeamId}
                               onChange={(e) => setSelectedTeamId(e.target.value)}
-                              className="h-9 rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-medium text-kp-text"
+                              className="h-9 w-full rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-medium text-kp-text"
                             >
                               <option value="">Select team</option>
                               {teams.map((t) => (
@@ -726,47 +738,50 @@ export function LiveAuctionPage() {
                               ))}
                             </select>
                           </div>
-                          <div>
-                            <label
-                              htmlFor="auctioneer-bid-input"
-                              className="mb-1 flex items-center gap-1 text-[11px] font-medium text-kp-text-muted"
+                          <div className="flex items-end gap-2">
+                            <div className="flex-1 sm:flex-initial">
+                              <label
+                                htmlFor="auctioneer-bid-input"
+                                className="mb-1 flex items-center gap-1 text-[11px] font-medium text-kp-text-muted"
+                              >
+                                <span>Amount (</span>
+                                <GoldenCoinIcon className="h-3 w-3" />
+                                <span>)</span>
+                              </label>
+                              <input
+                                id="auctioneer-bid-input"
+                                type="number"
+                                value={customBid}
+                                onChange={(e) => setCustomBid(e.target.value)}
+                                className="h-9 w-full rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-semibold text-kp-text tabular-nums sm:w-32"
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isMaxBidReached}
+                              onClick={() => {
+                                const stepped = auctioneerProposedAmount + activeIncrement;
+                                setCustomBid(
+                                  String(
+                                    maxBidCap !== null
+                                      ? Math.min(stepped, maxBidCap)
+                                      : stepped
+                                  )
+                                );
+                              }}
                             >
-                              <span>Amount (</span>
-                              <GoldenCoinIcon className="h-3 w-3" />
-                              <span>)</span>
-                            </label>
-                            <input
-                              id="auctioneer-bid-input"
-                              type="number"
-                              value={customBid}
-                              onChange={(e) => setCustomBid(e.target.value)}
-                              className="h-9 w-32 rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-semibold text-kp-text tabular-nums"
-                            />
+                              <span>+</span>
+                              <CurrencyAmount amount={activeIncrement} compact />
+                            </Button>
                           </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={isMaxBidReached}
-                            onClick={() => {
-                              const stepped = auctioneerProposedAmount + activeIncrement;
-                              setCustomBid(
-                                String(
-                                  maxBidCap !== null
-                                    ? Math.min(stepped, maxBidCap)
-                                    : stepped
-                                )
-                              );
-                            }}
-                          >
-                            <span>+</span>
-                            <CurrencyAmount amount={activeIncrement} compact />
-                          </Button>
                         </div>
 
                         <Button
                           size="sm"
                           variant="secondary"
+                          className="w-full shrink-0 sm:w-auto"
                           disabled={!canAuctioneerBid}
                           loading={isMutating && biddingTeamId === null}
                           onClick={() =>
@@ -869,17 +884,19 @@ export function LiveAuctionPage() {
                   {/* Admin / Auctioneer Finalization + Manual Correction Controls */}
                   {canControlAuction && currentLot.status === "ACTIVE" && (
                     <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-xl border border-kp-border bg-kp-surface px-4 py-3">
-                        <span className="mr-auto text-xs text-kp-text-secondary">
+                      <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-kp-border bg-kp-surface px-3.5 py-3 sm:gap-2.5 sm:px-4">
+                        <span className="hidden text-xs text-kp-text-secondary sm:mr-auto sm:inline">
                           Hammer & quick corrections
                         </span>
                         <Button
                           variant="outline"
                           size="md"
+                          className="flex-1 sm:flex-none"
                           disabled={
                             isMutating ||
                             (!currentLot.highestBidTeamId && currentLot.currentBid === 0)
                           }
+                          loading={isMutating && pendingAction === "undo-bid"}
                           onClick={() =>
                             void runLifecycleAction("undo-bid", {
                               lotId: currentLot.id,
@@ -892,6 +909,7 @@ export function LiveAuctionPage() {
                         <Button
                           variant="destructive"
                           size="md"
+                          className="flex-1 sm:flex-none"
                           disabled={isMutating}
                           loading={isMutating && pendingAction === "unsold"}
                           onClick={() =>
@@ -907,6 +925,7 @@ export function LiveAuctionPage() {
                         <Button
                           variant="success"
                           size="md"
+                          className="w-full sm:w-auto"
                           disabled={!currentLot.highestBidTeamId || isMutating}
                           loading={
                             isMutating &&
@@ -939,9 +958,9 @@ export function LiveAuctionPage() {
                       </div>
 
                       {/* Manual Team & Price Correction (Works in LIVE or PAUSED, any mode) */}
-                      <div className="flex flex-col gap-3 rounded-xl border border-kp-border bg-kp-surface px-4 py-3.5 sm:flex-row sm:items-end sm:justify-between">
-                        <div className="flex flex-wrap items-end gap-2.5">
-                          <div>
+                      <div className="flex flex-col gap-3 rounded-xl border border-kp-border bg-kp-surface px-3.5 py-3.5 sm:flex-row sm:items-end sm:justify-between sm:px-4">
+                        <div className="grid w-full grid-cols-1 gap-2.5 sm:flex sm:flex-1 sm:flex-wrap sm:items-end">
+                          <div className="w-full sm:w-auto sm:min-w-[13rem]">
                             <label
                               htmlFor="manual-override-team"
                               className="mb-1 block text-[11px] font-medium text-kp-text-muted"
@@ -962,7 +981,7 @@ export function LiveAuctionPage() {
                                   );
                                 }
                               }}
-                              className="h-9 rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-medium text-kp-text"
+                              className="h-9 w-full rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-medium text-kp-text"
                             >
                               <option value="">No leading team (Reset to 0)</option>
                               {teams.map((t) => (
@@ -972,7 +991,7 @@ export function LiveAuctionPage() {
                               ))}
                             </select>
                           </div>
-                          <div>
+                          <div className="w-full sm:w-36">
                             <label
                               htmlFor="manual-override-amount"
                               className="mb-1 flex items-center gap-1 text-[11px] font-medium text-kp-text-muted"
@@ -988,7 +1007,7 @@ export function LiveAuctionPage() {
                               disabled={!overrideTeamId}
                               value={overrideTeamId ? overrideAmount : "0"}
                               onChange={(e) => setOverrideAmount(e.target.value)}
-                              className="h-9 w-36 rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-semibold text-kp-text tabular-nums disabled:opacity-50"
+                              className="h-9 w-full rounded-lg border border-kp-border-strong bg-kp-surface-muted px-2.5 text-xs font-semibold text-kp-text tabular-nums disabled:opacity-50"
                             />
                           </div>
                         </div>
@@ -996,13 +1015,14 @@ export function LiveAuctionPage() {
                         <Button
                           size="sm"
                           variant="secondary"
+                          className="w-full shrink-0 sm:w-auto"
                           disabled={
                             isMutating ||
                             (Boolean(overrideTeamId) &&
                               (!Number.isFinite(Number(overrideAmount)) ||
                                 Number(overrideAmount) <= 0))
                           }
-                          loading={isMutating}
+                          loading={isMutating && pendingAction === "override-bid"}
                           onClick={() =>
                             void runLifecycleAction("override-bid", {
                               lotId: currentLot.id,
@@ -1020,46 +1040,48 @@ export function LiveAuctionPage() {
                 </>
               )}
 
-              {/* Upcoming Queue Preview */}
-              <Card>
-                <CardHeader>
-                  <div>
-                    <CardTitle>Upcoming Queue</CardTitle>
-                    <CardDescription>
-                      Next players scheduled in this auction.
-                    </CardDescription>
-                  </div>
-                  <Badge variant="neutral">{upcomingLots.length} pending</Badge>
-                </CardHeader>
-                {upcomingLots.length === 0 ? (
-                  <p className="text-[13px] text-kp-text-muted">
-                    No more pending players in the queue.
-                  </p>
-                ) : (
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {upcomingLots.slice(0, 6).map((lot) => (
-                      <div
-                        key={lot.id}
-                        className="flex items-center justify-between rounded-lg border border-kp-border bg-kp-surface-muted px-3 py-2.5 text-[13px]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold text-kp-text">
-                            #{lot.lotNumber} {lot.player.name}
+              {/* Upcoming Queue Preview — strictly restricted to Auctioneer */}
+              {isAuctioneer && (
+                <Card>
+                  <CardHeader>
+                    <div>
+                      <CardTitle>Upcoming Queue</CardTitle>
+                      <CardDescription>
+                        Next players scheduled in this auction.
+                      </CardDescription>
+                    </div>
+                    <Badge variant="neutral">{upcomingLots.length} pending</Badge>
+                  </CardHeader>
+                  {upcomingLots.length === 0 ? (
+                    <p className="text-[13px] text-kp-text-muted">
+                      No more pending players in the queue.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {upcomingLots.slice(0, 6).map((lot) => (
+                        <div
+                          key={lot.id}
+                          className="flex items-center justify-between rounded-lg border border-kp-border bg-kp-surface-muted px-3 py-2.5 text-[13px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-kp-text">
+                              #{lot.lotNumber} {lot.player.name}
+                            </div>
+                            <div className="text-[11px] text-kp-text-muted">
+                              {lot.player.role}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-kp-text-muted">
-                            {lot.player.role}
-                          </div>
+                          <CurrencyAmount
+                            amount={lot.basePrice}
+                            compact
+                            className="shrink-0 font-medium"
+                          />
                         </div>
-                        <CurrencyAmount
-                          amount={lot.basePrice}
-                          compact
-                          className="shrink-0 font-medium"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              )}
             </div>
 
             {/* Right 4 columns: Team Standings + Live Activity Feed */}

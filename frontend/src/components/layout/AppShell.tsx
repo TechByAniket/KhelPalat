@@ -11,7 +11,6 @@ import {
   Shield,
   Sun,
   Trophy,
-  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -57,12 +56,6 @@ const navItems: NavItem[] = [
     label: "Auctions",
     to: "/auctions",
     icon: <Gavel className="h-4 w-4" />,
-  },
-  {
-    label: "My Team",
-    to: "/my-team",
-    icon: <UserCheck className="h-4 w-4" />,
-    roles: ["TEAM_OWNER"],
   },
   {
     label: "Reports",
@@ -226,6 +219,58 @@ export function AppShell({
               </button>
             </div>
             {renderNavLinks(false)}
+
+            {leagues.length > 0 && (
+              <div className="border-t border-kp-border px-3 py-3">
+                <label
+                  htmlFor="mobile-sidebar-league-select"
+                  className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.08em] text-kp-text-muted"
+                >
+                  Active League
+                </label>
+                <select
+                  id="mobile-sidebar-league-select"
+                  value={activeLeagueId ?? ""}
+                  onChange={(e) => setActiveLeagueId(e.target.value || null)}
+                  className="h-9 w-full rounded-lg border border-kp-border-strong bg-kp-surface px-2.5 text-xs font-medium text-kp-text focus:outline-none focus:ring-2 focus:ring-kp-border-hover"
+                >
+                  {leagues.map((league) => (
+                    <option key={league.id} value={league.id}>
+                      {league.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="border-t border-kp-border p-3">
+              <div className="flex items-center gap-2.5 rounded-lg bg-kp-surface p-2">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-kp-border-strong bg-kp-surface-elevated text-xs font-semibold text-kp-text">
+                  {getInitials(user?.name || "Guest User")}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-kp-text">
+                    {user?.name || "Guest Session"}
+                  </p>
+                  <p className="truncate text-[11px] text-kp-text-muted">
+                    {user?.role || "PREVIEW"}
+                  </p>
+                </div>
+              </div>
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    logout();
+                  }}
+                  className="mt-2.5 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-kp-border-strong bg-kp-surface text-xs font-semibold text-kp-red transition-colors hover:bg-kp-red-bg"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign out
+                </button>
+              )}
+            </div>
           </aside>
         </div>
       )}
@@ -269,6 +314,18 @@ export function AppShell({
                 <Moon className="h-4 w-4" />
               )}
             </Button>
+            {user && (
+              <Button
+                variant="outline"
+                size="icon"
+                className="lg:hidden"
+                onClick={logout}
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <LogOut className="h-4 w-4 text-kp-red" />
+              </Button>
+            )}
           </div>
         </header>
 

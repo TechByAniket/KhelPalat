@@ -6,7 +6,6 @@ import type { UserRole } from "@/types";
 export function getDefaultHomeRoute(role?: UserRole): string {
   switch (role) {
     case "TEAM_OWNER":
-      return "/my-team";
     case "AUCTIONEER":
     case "VIEWER":
       return "/auctions";
