@@ -383,4 +383,158 @@ describe("KhelPalat Auction Engine & Real-Time Tests (Step 23)", () => {
     expect(stateRes.body.data.auction.currentLot.status).toBe(LotStatus.ACTIVE);
     expect(stateRes.body.data.auction.currentLot.deadlineAt).toBeNull();
   });
+
+  it("enforces slab-based bid increments (₹1L/₹2L/₹5L) and ₹85L maximum bid cap", async () => {
+    const admin = await registerTestUser(app, {
+      name: "Slab Admin",
+      email: "slabadmin@auction.test",
+      role: UserRole.ADMIN,
+    });
+    const owner1 = await registerTestUser(app, {
+      name: "Slab Owner 1",
+      email: "slabowner1@auction.test",
+      role: UserRole.TEAM_OWNER,
+    });
+    const owner2 = await registerTestUser(app, {
+      name: "Slab Owner 2",
+      email: "slabowner2@auction.test",
+      role: UserRole.TEAM_OWNER,
+    });
+
+    const leagueRes = await request(app)
+      .post("/api/leagues")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Slab League", season: "2026" })
+      .expect(201);
+    const leagueId = leagueRes.body.data.league.id as string;
+
+    const team1Res = await request(app)
+      .post(`/api/leagues/${leagueId}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Titans",
+        shortName: "TIT",
+        ownerId: owner1.user.id,
+        initialPurse: 10000000, // ₹1 Cr
+      })
+      .expect(201);
+    const team1Id = team1Res.body.data.team.id as string;
+
+    const team2Res = await request(app)
+      .post(`/api/leagues/${leagueId}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Royals",
+        shortName: "ROY",
+        ownerId: owner2.user.id,
+        initialPurse: 10000000, // ₹1 Cr
+      })
+      .expect(201);
+    const team2Id = team2Res.body.data.team.id as string;
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/players`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Slab Star", role: "All-Rounder", basePrice: 500000 })
+      .expect(201);
+
+    const auctionRes = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Slab Auction",
+        biddingMode: BiddingMode.TEAM_OWNER,
+        useBidSlabs: true,
+        timerSeconds: 0,
+        extensionSeconds: 0,
+      })
+      .expect(201);
+    const auctionId = auctionRes.body.data.auction.id as string;
+    expect(auctionRes.body.data.auction.useBidSlabs).toBe(true);
+    expect(auctionRes.body.data.auction.maxBidAmount).toBe(8500000);
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/lots`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ addAllAvailable: true })
+      .expect(201);
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/start`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(200);
+
+    // Jump to ₹19 Lakh (within ₹5L–₹20L slab -> +₹1L)
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({ amount: 1900000 })
+      .expect(201);
+
+    // Automatic next bid from ₹19L must be ₹20L
+    const at20L = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({})
+      .expect(201);
+    expect(at20L.body.data.currentBid).toBe(2000000);
+
+    // At ₹20L, increment switches to ₹2L -> next bid must be ₹22L (reject ₹21L!)
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({ amount: 2100000 })
+      .expect(400);
+
+    const at22L = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({})
+      .expect(201);
+    expect(at22L.body.data.currentBid).toBe(2200000);
+
+    // Jump to ₹51L -> next automatic bid switches to +₹5L = ₹56L (reject ₹53L!)
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({ amount: 5100000 })
+      .expect(201);
+
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({ amount: 5300000 })
+      .expect(400);
+
+    const at56L = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({})
+      .expect(201);
+    expect(at56L.body.data.currentBid).toBe(5600000);
+
+    // Reject bid exceeding ₹85L maximum
+    await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({ amount: 8600000 })
+      .expect(400);
+
+    // Accept exact ₹85L max bid, then reject further bids
+    const at85L = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner2.token}`)
+      .send({ amount: 8500000 })
+      .expect(201);
+    expect(at85L.body.data.currentBid).toBe(8500000);
+    expect(at85L.body.data.highestBidTeamId).toBe(team2Id);
+
+    const afterMax = await request(app)
+      .post(`/api/leagues/${leagueId}/auctions/${auctionId}/bids`)
+      .set("Authorization", `Bearer ${owner1.token}`)
+      .send({});
+    expect(afterMax.status).toBe(400);
+    expect(afterMax.body.error.code).toBe("MAX_BID_REACHED");
+    void team1Id;
+  });
 });

@@ -117,6 +117,8 @@ export interface Auction {
   status: AuctionStatus;
   currentLotId?: string | null;
   bidIncrement: number;
+  useBidSlabs?: boolean;
+  maxBidAmount?: number | null;
   timerSeconds: number;
   extensionSeconds: number;
   minSquadSize?: number | null;

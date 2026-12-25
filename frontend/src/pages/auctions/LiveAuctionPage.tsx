@@ -28,6 +28,7 @@ import { StatusIndicator } from "@/components/ui/StatusIndicator";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
 import { useLiveAuction } from "@/hooks/useLiveAuction";
+import { getNextValidBidInfo } from "@/lib/bidSlabs";
 import {
   cn,
   formatCompactCurrency,
@@ -106,18 +107,36 @@ export function LiveAuctionPage() {
     [teams, user?.id]
   );
 
-  const nextMinimumBid = useMemo(() => {
-    if (!auction || !currentLot) return 0;
-    return currentLot.currentBid === 0
-      ? currentLot.basePrice
-      : currentLot.currentBid + auction.bidIncrement;
+  const bidInfo = useMemo(() => {
+    if (!auction || !currentLot) {
+      return {
+        nextBid: 0 as number | null,
+        activeIncrement: 0,
+        maxBidCap: null as number | null,
+        isMaxReached: false,
+      };
+    }
+    return getNextValidBidInfo({
+      currentBid: currentLot.currentBid,
+      basePrice: currentLot.basePrice,
+      bidIncrement: auction.bidIncrement,
+      useBidSlabs: auction.useBidSlabs,
+      maxBidAmount: auction.maxBidAmount,
+    });
   }, [auction, currentLot]);
+
+  const nextMinimumBid = bidInfo.nextBid ?? 0;
+  const activeIncrement = bidInfo.activeIncrement || auction?.bidIncrement || 0;
+  const isMaxBidReached = bidInfo.isMaxReached;
+  const maxBidCap = bidInfo.maxBidCap;
 
   useEffect(() => {
     if (nextMinimumBid > 0) {
       setCustomBid(String(nextMinimumBid));
+    } else if (maxBidCap) {
+      setCustomBid(String(maxBidCap));
     }
-  }, [nextMinimumBid]);
+  }, [nextMinimumBid, maxBidCap]);
 
   useEffect(() => {
     if (!currentLot) return;
@@ -178,6 +197,7 @@ export function LiveAuctionPage() {
       auction.status === "LIVE" &&
       currentLot?.status === "ACTIVE" &&
       myTeam &&
+      !isMaxBidReached &&
       !isMyTeamLeading &&
       !myTeamSquadFull &&
       !myTeamInsufficientPurse &&
@@ -185,10 +205,15 @@ export function LiveAuctionPage() {
   );
 
   const auctioneerProposedAmount = Number(customBid) || nextMinimumBid;
+  const exceedsMaxCap = Boolean(
+    maxBidCap !== null && auctioneerProposedAmount > maxBidCap
+  );
   const canAuctioneerBid = Boolean(
     auction?.biddingMode === "AUCTIONEER" &&
       auction.status === "LIVE" &&
       currentLot?.status === "ACTIVE" &&
+      !isMaxBidReached &&
+      !exceedsMaxCap &&
       selectedAuctioneerTeam &&
       currentLot.highestBidTeamId !== selectedAuctioneerTeam.id &&
       selectedAuctioneerTeam.remainingPurse >= auctioneerProposedAmount &&
@@ -266,7 +291,11 @@ export function LiveAuctionPage() {
                   : "Auctioneer Mode"}
               </Badge>
               <span className="text-xs text-kp-text-muted tabular-nums">
-                Increment: {formatCurrency(auction.bidIncrement)}
+                {auction.useBidSlabs
+                  ? `Slab Increment: +${formatCompactCurrency(activeIncrement)} · Max ${formatCompactCurrency(
+                      maxBidCap
+                    )}`
+                  : `Increment: ${formatCurrency(auction.bidIncrement)}`}
               </span>
             </div>
 
@@ -520,7 +549,9 @@ export function LiveAuctionPage() {
                           </div>
                         )}
                         <div className="mt-1.5 text-xs text-kp-text-muted tabular-nums">
-                          Next valid bid: {formatCurrency(nextMinimumBid)}
+                          {isMaxBidReached && maxBidCap !== null
+                            ? `Maximum bid reached (${formatCurrency(maxBidCap)})`
+                            : `Next valid bid: ${formatCurrency(nextMinimumBid)}`}
                         </div>
                       </div>
                     </div>
@@ -533,11 +564,25 @@ export function LiveAuctionPage() {
                         <div>
                           <CardTitle>1-Tap Team Bidding</CardTitle>
                           <CardDescription>
-                            Click any team name to immediately record a bid of{" "}
-                            <span className="font-semibold text-kp-text tabular-nums">
-                              {formatCurrency(nextMinimumBid)}
-                            </span>
-                            .
+                            {isMaxBidReached && maxBidCap !== null ? (
+                              <span className="font-semibold text-kp-amber tabular-nums">
+                                Maximum bid limit of {formatCurrency(maxBidCap)} reached — mark SOLD when ready.
+                              </span>
+                            ) : (
+                              <>
+                                Click any team name to immediately record a bid of{" "}
+                                <span className="font-semibold text-kp-text tabular-nums">
+                                  {formatCurrency(nextMinimumBid)}
+                                </span>
+                                {auction.useBidSlabs && (
+                                  <span className="text-kp-text-muted tabular-nums">
+                                    {" "}
+                                    (+{formatCompactCurrency(activeIncrement)} slab)
+                                  </span>
+                                )}
+                                .
+                              </>
+                            )}
                           </CardDescription>
                         </div>
                         <Badge variant="active">1-Tap Mode</Badge>
@@ -551,10 +596,12 @@ export function LiveAuctionPage() {
                             auction.maxSquadSize &&
                               (team.squadSize ?? 0) >= auction.maxSquadSize
                           );
-                          const cannotAfford = team.remainingPurse < nextMinimumBid;
+                          const cannotAfford =
+                            !isMaxBidReached && team.remainingPurse < nextMinimumBid;
                           const canTapTeam =
                             auction.status === "LIVE" &&
                             currentLot.status === "ACTIVE" &&
+                            !isMaxBidReached &&
                             !isLeading &&
                             !cannotAfford &&
                             !squadFull &&
@@ -596,6 +643,8 @@ export function LiveAuctionPage() {
                                   <Badge variant="active">Bidding...</Badge>
                                 ) : isLeading ? (
                                   <Badge variant="live">Leading</Badge>
+                                ) : isMaxBidReached ? (
+                                  <Badge variant="paused">Max Cap</Badge>
                                 ) : squadFull ? (
                                   <Badge variant="neutral">Full</Badge>
                                 ) : cannotAfford ? (
@@ -662,13 +711,19 @@ export function LiveAuctionPage() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            onClick={() =>
+                            disabled={isMaxBidReached}
+                            onClick={() => {
+                              const stepped = auctioneerProposedAmount + activeIncrement;
                               setCustomBid(
-                                String(auctioneerProposedAmount + auction.bidIncrement)
-                              )
-                            }
+                                String(
+                                  maxBidCap !== null
+                                    ? Math.min(stepped, maxBidCap)
+                                    : stepped
+                                )
+                              );
+                            }}
                           >
-                            +{formatCompactCurrency(auction.bidIncrement)}
+                            +{formatCompactCurrency(activeIncrement)}
                           </Button>
                         </div>
 
@@ -718,7 +773,9 @@ export function LiveAuctionPage() {
 
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="text-xs text-kp-text-secondary">
-                          {isMyTeamLeading
+                          {isMaxBidReached && maxBidCap !== null
+                            ? `Maximum bid of ${formatCurrency(maxBidCap)} reached.`
+                            : isMyTeamLeading
                             ? "Your team currently holds the highest bid for this player."
                             : myTeamSquadFull
                             ? "Maximum squad size reached."
@@ -744,7 +801,9 @@ export function LiveAuctionPage() {
                           }
                         >
                           <Gavel className="h-5 w-5" />
-                          BID {formatCurrency(nextMinimumBid)}
+                          {isMaxBidReached && maxBidCap !== null
+                            ? `MAX ${formatCompactCurrency(maxBidCap)} REACHED`
+                            : `BID ${formatCurrency(nextMinimumBid)}`}
                         </Button>
                       </div>
                     </Card>
@@ -1018,10 +1077,14 @@ export function LiveAuctionPage() {
                     Purse: {formatCompactCurrency(myTeam.remainingPurse)} · Squad:{" "}
                     {myTeam.squadSize ?? 0}
                   </div>
-                  {(myTeamInsufficientPurse || myTeamSquadFull) && (
+                  {(myTeamInsufficientPurse || myTeamSquadFull || isMaxBidReached) && (
                     <div className="mt-0.5 flex items-center gap-1 text-[11px] text-kp-red">
                       <AlertCircle className="h-3 w-3" />
-                      {myTeamSquadFull ? "Squad full" : "Insufficient purse"}
+                      {isMaxBidReached
+                        ? "Max bid reached"
+                        : myTeamSquadFull
+                        ? "Squad full"
+                        : "Insufficient purse"}
                     </div>
                   )}
                 </div>
@@ -1040,7 +1103,9 @@ export function LiveAuctionPage() {
                     })
                   }
                 >
-                  BID {formatCompactCurrency(nextMinimumBid)}
+                  {isMaxBidReached && maxBidCap !== null
+                    ? `MAX ${formatCompactCurrency(maxBidCap)}`
+                    : `BID ${formatCompactCurrency(nextMinimumBid)}`}
                 </Button>
               </div>
             </div>

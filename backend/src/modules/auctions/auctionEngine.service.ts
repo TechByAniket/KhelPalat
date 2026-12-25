@@ -12,6 +12,7 @@ import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
 import { OverrideBidInput, PlaceBidInput } from "./auctions.validation";
+import { DEFAULT_SLAB_MAX_BID_AMOUNT, resolveBidConstraints } from "./bidSlabs";
 import {
   clearAuctionTimer,
   registerTimerExpirationHandler,
@@ -458,6 +459,8 @@ interface LockedAuctionRow {
   auctionStatus: AuctionStatus;
   currentLotId: string | null;
   bidIncrement: bigint;
+  useBidSlabs: boolean;
+  maxBidAmount: bigint | null;
   extensionSeconds: number;
   maxSquadSize: number | null;
 }
@@ -612,6 +615,8 @@ export async function placeBid(params: {
           a.status AS "auctionStatus",
           a.current_lot_id AS "currentLotId",
           a.bid_increment AS "bidIncrement",
+          a.use_bid_slabs AS "useBidSlabs",
+          a.max_bid_amount AS "maxBidAmount",
           a.extension_seconds AS "extensionSeconds",
           a.max_squad_size AS "maxSquadSize"
         FROM auctions a
@@ -704,11 +709,32 @@ export async function placeBid(params: {
         );
       }
 
-      const minRequiredBid =
-        currentBid === 0n ? basePrice : currentBid + auctionRow.bidIncrement;
+      const { minRequiredBid, maxBidCap, isMaxReached } = resolveBidConstraints({
+        currentBid,
+        basePrice,
+        bidIncrement: auctionRow.bidIncrement,
+        useBidSlabs: auctionRow.useBidSlabs,
+        maxBidAmount: auctionRow.maxBidAmount,
+      });
+
+      if (isMaxReached && maxBidCap !== null) {
+        throw new AppError(
+          `Maximum bid limit of ${maxBidCap.toString()} has been reached`,
+          400,
+          "MAX_BID_REACHED"
+        );
+      }
 
       const bidAmount =
         input.amount !== undefined ? BigInt(input.amount) : minRequiredBid;
+
+      if (maxBidCap !== null && bidAmount > maxBidCap) {
+        throw new AppError(
+          `Bid cannot exceed maximum bid limit of ${maxBidCap.toString()}`,
+          400,
+          "MAX_BID_EXCEEDED"
+        );
+      }
 
       if (bidAmount < minRequiredBid) {
         throw new AppError(
@@ -1364,6 +1390,17 @@ export async function overrideCurrentLotBid(params: {
       }
 
       const overrideAmount = BigInt(input.amount);
+      const effectiveMaxCap = auction.useBidSlabs
+        ? auction.maxBidAmount ?? DEFAULT_SLAB_MAX_BID_AMOUNT
+        : auction.maxBidAmount;
+      if (effectiveMaxCap !== null && overrideAmount > effectiveMaxCap) {
+        throw new AppError(
+          `Manual bid cannot exceed maximum bid limit of ${effectiveMaxCap.toString()}`,
+          400,
+          "MAX_BID_EXCEEDED"
+        );
+      }
+
       if (overrideAmount > team.remainingPurse) {
         throw new AppError(
           "Manual bid exceeds the selected team's remaining purse",

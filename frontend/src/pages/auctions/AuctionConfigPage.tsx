@@ -15,6 +15,7 @@ import { useForm } from "react-hook-form";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
+import { BidIncrementConfigSection } from "@/components/auctions/BidIncrementConfigSection";
 import { BiddingModeCards } from "@/components/auctions/BiddingModeCards";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
@@ -34,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/Table";
 import { useLeague } from "@/context/LeagueContext";
+import { DEFAULT_SLAB_MAX_BID_AMOUNT } from "@/lib/bidSlabs";
 import { formatCompactCurrency } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Auction, AuctionLot, BiddingMode, Player } from "@/types";
@@ -42,6 +44,10 @@ const updateConfigSchema = z.object({
   name: z.string().trim().min(2).max(120),
   biddingMode: z.enum(["TEAM_OWNER", "AUCTIONEER"]),
   bidIncrement: z.coerce.number().int().positive(),
+  useBidSlabs: z.boolean().default(false),
+  maxBidAmount: z
+    .union([z.coerce.number().int().positive(), z.literal("")])
+    .optional(),
   timerSeconds: z.coerce.number().int().min(0).max(300),
   extensionSeconds: z.coerce.number().int().min(0).max(120),
   minSquadSize: z
@@ -117,7 +123,9 @@ export function AuctionConfigPage() {
     values: {
       name: auction?.name ?? "",
       biddingMode: (auction?.biddingMode ?? "TEAM_OWNER") as BiddingMode,
-      bidIncrement: auction?.bidIncrement ?? 10000,
+      bidIncrement: auction?.bidIncrement ?? 100000,
+      useBidSlabs: auction?.useBidSlabs ?? false,
+      maxBidAmount: auction?.maxBidAmount ?? DEFAULT_SLAB_MAX_BID_AMOUNT,
       timerSeconds: auction?.timerSeconds ?? 0,
       extensionSeconds: auction?.extensionSeconds ?? 0,
       minSquadSize: auction?.minSquadSize ?? "",
@@ -139,6 +147,12 @@ export function AuctionConfigPage() {
         name: values.name,
         biddingMode: values.biddingMode,
         bidIncrement: values.bidIncrement,
+        useBidSlabs: values.useBidSlabs,
+        maxBidAmount: values.useBidSlabs
+          ? values.maxBidAmount
+            ? Number(values.maxBidAmount)
+            : DEFAULT_SLAB_MAX_BID_AMOUNT
+          : null,
         timerSeconds: values.timerSeconds,
         extensionSeconds: values.extensionSeconds,
         minSquadSize: values.minSquadSize ? Number(values.minSquadSize) : null,
@@ -305,12 +319,30 @@ export function AuctionConfigPage() {
                 }
               />
 
-              <div className="grid gap-3 sm:grid-cols-5">
-                <Input
-                  label="Increment (₹)"
-                  type="number"
-                  {...form.register("bidIncrement")}
-                />
+              <BidIncrementConfigSection
+                useBidSlabs={form.watch("useBidSlabs")}
+                disabled={auction.status === "COMPLETED"}
+                onToggleSlabs={(enabled) => {
+                  form.setValue("useBidSlabs", enabled, { shouldValidate: true });
+                  if (enabled) {
+                    form.setValue("bidIncrement", 100000, { shouldValidate: true });
+                    if (!form.getValues("maxBidAmount")) {
+                      form.setValue("maxBidAmount", DEFAULT_SLAB_MAX_BID_AMOUNT, {
+                        shouldValidate: true,
+                      });
+                    }
+                  }
+                }}
+                bidIncrementProps={form.register("bidIncrement")}
+                maxBidProps={form.register("maxBidAmount")}
+                maxBidValue={
+                  Number(form.watch("maxBidAmount")) || DEFAULT_SLAB_MAX_BID_AMOUNT
+                }
+                bidIncrementError={form.formState.errors.bidIncrement?.message}
+                maxBidError={form.formState.errors.maxBidAmount?.message}
+              />
+
+              <div className="grid gap-3 sm:grid-cols-4">
                 <Input
                   label="Timer (s, 0 = unlimited)"
                   type="number"

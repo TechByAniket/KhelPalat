@@ -2,6 +2,7 @@ import { AuctionStatus, LotStatus, PlayerStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
+import { DEFAULT_SLAB_MAX_BID_AMOUNT } from "./bidSlabs";
 import { clearAuctionTimer } from "./timerManager";
 import {
   AddAuctionLotsInput,
@@ -39,6 +40,16 @@ const lotDetailInclude = {
 } satisfies Prisma.AuctionLotInclude;
 
 export async function createAuction(leagueId: string, input: CreateAuctionInput) {
+  const useBidSlabs = Boolean(input.useBidSlabs);
+  const maxBidAmount =
+    input.maxBidAmount !== undefined
+      ? input.maxBidAmount !== null
+        ? BigInt(input.maxBidAmount)
+        : null
+      : useBidSlabs
+      ? DEFAULT_SLAB_MAX_BID_AMOUNT
+      : null;
+
   const auction = await prisma.auction.create({
     data: {
       leagueId,
@@ -46,6 +57,8 @@ export async function createAuction(leagueId: string, input: CreateAuctionInput)
       biddingMode: input.biddingMode,
       status: AuctionStatus.DRAFT,
       bidIncrement: BigInt(input.bidIncrement),
+      useBidSlabs,
+      maxBidAmount,
       timerSeconds: input.timerSeconds,
       extensionSeconds: input.extensionSeconds,
       minSquadSize: input.minSquadSize ?? null,
@@ -158,6 +171,18 @@ export async function updateAuctionConfig(
   if (input.name !== undefined) data.name = input.name;
   if (input.biddingMode !== undefined) data.biddingMode = input.biddingMode;
   if (input.bidIncrement !== undefined) data.bidIncrement = BigInt(input.bidIncrement);
+  if (input.useBidSlabs !== undefined) {
+    data.useBidSlabs = input.useBidSlabs;
+    if (input.maxBidAmount === undefined) {
+      data.maxBidAmount = input.useBidSlabs
+        ? existing.maxBidAmount ?? DEFAULT_SLAB_MAX_BID_AMOUNT
+        : null;
+    }
+  }
+  if (input.maxBidAmount !== undefined) {
+    data.maxBidAmount =
+      input.maxBidAmount !== null ? BigInt(input.maxBidAmount) : null;
+  }
   if (input.timerSeconds !== undefined) data.timerSeconds = input.timerSeconds;
   if (input.extensionSeconds !== undefined) {
     data.extensionSeconds = input.extensionSeconds;

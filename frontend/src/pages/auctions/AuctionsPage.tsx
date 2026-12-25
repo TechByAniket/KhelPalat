@@ -13,6 +13,7 @@ import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod";
+import { BidIncrementConfigSection } from "@/components/auctions/BidIncrementConfigSection";
 import { BiddingModeCards } from "@/components/auctions/BiddingModeCards";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
@@ -24,6 +25,7 @@ import { Input } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
+import { DEFAULT_SLAB_MAX_BID_AMOUNT } from "@/lib/bidSlabs";
 import { formatCompactCurrency } from "@/lib/utils";
 import { api, ApiError } from "@/services/api";
 import type { Auction, BiddingMode } from "@/types";
@@ -36,6 +38,10 @@ const createAuctionSchema = z
       .number()
       .int("Bid increment must be a whole number")
       .positive("Bid increment must be greater than 0"),
+    useBidSlabs: z.boolean().default(false),
+    maxBidAmount: z
+      .union([z.coerce.number().int().positive(), z.literal("")])
+      .optional(),
     timerSeconds: z.coerce.number().int().min(0).max(300),
     extensionSeconds: z.coerce.number().int().min(0).max(120),
     minSquadSize: z
@@ -85,7 +91,9 @@ export function AuctionsPage() {
     defaultValues: {
       name: "",
       biddingMode: "TEAM_OWNER",
-      bidIncrement: 10000,
+      bidIncrement: 100000,
+      useBidSlabs: false,
+      maxBidAmount: DEFAULT_SLAB_MAX_BID_AMOUNT,
       timerSeconds: 0,
       extensionSeconds: 0,
       minSquadSize: "",
@@ -94,6 +102,7 @@ export function AuctionsPage() {
   });
 
   const selectedMode = form.watch("biddingMode") as BiddingMode;
+  const useBidSlabs = form.watch("useBidSlabs");
 
   const createMutation = useMutation({
     mutationFn: (values: CreateAuctionValues) =>
@@ -101,6 +110,12 @@ export function AuctionsPage() {
         name: values.name,
         biddingMode: values.biddingMode,
         bidIncrement: values.bidIncrement,
+        useBidSlabs: values.useBidSlabs,
+        maxBidAmount: values.useBidSlabs
+          ? values.maxBidAmount
+            ? Number(values.maxBidAmount)
+            : DEFAULT_SLAB_MAX_BID_AMOUNT
+          : null,
         timerSeconds: values.timerSeconds,
         extensionSeconds: values.extensionSeconds,
         minSquadSize: values.minSquadSize ? Number(values.minSquadSize) : undefined,
@@ -212,7 +227,11 @@ export function AuctionsPage() {
                   <div>
                     <div className="text-[11px] text-kp-text-muted">Increment</div>
                     <div className="mt-0.5 font-semibold tabular-nums">
-                      {formatCompactCurrency(auction.bidIncrement)}
+                      {auction.useBidSlabs
+                        ? `Slabs · Max ${formatCompactCurrency(
+                            auction.maxBidAmount ?? DEFAULT_SLAB_MAX_BID_AMOUNT
+                          )}`
+                        : formatCompactCurrency(auction.bidIncrement)}
                     </div>
                   </div>
                   <div>
@@ -299,13 +318,27 @@ export function AuctionsPage() {
             }
           />
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Input
-              label="Bid increment (₹)"
-              type="number"
-              error={form.formState.errors.bidIncrement?.message}
-              {...form.register("bidIncrement")}
-            />
+          <BidIncrementConfigSection
+            useBidSlabs={useBidSlabs}
+            onToggleSlabs={(enabled) => {
+              form.setValue("useBidSlabs", enabled, { shouldValidate: true });
+              if (enabled) {
+                form.setValue("bidIncrement", 100000, { shouldValidate: true });
+                if (!form.getValues("maxBidAmount")) {
+                  form.setValue("maxBidAmount", DEFAULT_SLAB_MAX_BID_AMOUNT, {
+                    shouldValidate: true,
+                  });
+                }
+              }
+            }}
+            bidIncrementProps={form.register("bidIncrement")}
+            maxBidProps={form.register("maxBidAmount")}
+            maxBidValue={Number(form.watch("maxBidAmount")) || DEFAULT_SLAB_MAX_BID_AMOUNT}
+            bidIncrementError={form.formState.errors.bidIncrement?.message}
+            maxBidError={form.formState.errors.maxBidAmount?.message}
+          />
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <Input
               label="Countdown (s, 0 = unlimited)"
               type="number"

@@ -189,6 +189,8 @@ model Auction {
   status           AuctionStatus @default(DRAFT)
   currentLotId     String?       @unique @map("current_lot_id") @db.Uuid
   bidIncrement     BigInt        @map("bid_increment")
+  useBidSlabs      Boolean       @default(false) @map("use_bid_slabs")
+  maxBidAmount     BigInt?       @map("max_bid_amount")
   timerSeconds     Int           @map("timer_seconds")
   extensionSeconds Int           @map("extension_seconds")
   minSquadSize     Int?          @map("min_squad_size")
