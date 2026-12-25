@@ -292,6 +292,7 @@ export async function addPlayersToAuction(
       where: {
         leagueId,
         status: { in: [PlayerStatus.AVAILABLE, PlayerStatus.UNSOLD] },
+        captainOfTeam: { is: null },
         id: { notIn: Array.from(queuedPlayerIds) },
       },
       orderBy: [{ category: "asc" }, { name: "asc" }],
@@ -302,6 +303,11 @@ export async function addPlayersToAuction(
       where: {
         leagueId,
         id: { in: requestedIds },
+      },
+      include: {
+        captainOfTeam: {
+          select: { id: true, name: true },
+        },
       },
     });
 
@@ -317,6 +323,13 @@ export async function addPlayersToAuction(
     playersToAdd = [];
     for (const id of requestedIds) {
       const player = byId.get(id)!;
+      if (player.captainOfTeam) {
+        throw new AppError(
+          `Player ${player.name} is directly assigned as captain of ${player.captainOfTeam.name} and excluded from the auction`,
+          400,
+          "PLAYER_IS_CAPTAIN"
+        );
+      }
       if (player.status === PlayerStatus.SOLD) {
         throw new AppError(
           `Player ${player.name} is already sold`,

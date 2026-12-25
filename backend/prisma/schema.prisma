@@ -123,6 +123,7 @@ model Team {
   shortName      String?  @map("short_name")
   logoUrl        String?  @map("logo_url")
   ownerId        String?  @map("owner_id") @db.Uuid
+  captainId      String?  @unique @map("captain_id") @db.Uuid
   initialPurse   BigInt   @map("initial_purse")
   remainingPurse BigInt   @map("remaining_purse")
   createdAt      DateTime @default(now()) @map("created_at")
@@ -130,6 +131,7 @@ model Team {
 
   league          League            @relation(fields: [leagueId], references: [id], onDelete: Cascade)
   owner           User?             @relation("TeamOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  captain         Player?           @relation("TeamCaptain", fields: [captainId], references: [id], onDelete: SetNull)
   members         TeamMember[]
   acquiredPlayers Player[]          @relation("PlayerSoldToTeam")
   highestBidLots  AuctionLot[]      @relation("LotHighestBidTeam")
@@ -172,9 +174,10 @@ model Player {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  league      League       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
-  soldToTeam  Team?        @relation("PlayerSoldToTeam", fields: [soldToTeamId], references: [id], onDelete: SetNull)
-  auctionLots AuctionLot[]
+  league        League       @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  soldToTeam    Team?        @relation("PlayerSoldToTeam", fields: [soldToTeamId], references: [id], onDelete: SetNull)
+  captainOfTeam Team?        @relation("TeamCaptain")
+  auctionLots   AuctionLot[]
 
   @@index([leagueId, status])
   @@index([soldToTeamId])

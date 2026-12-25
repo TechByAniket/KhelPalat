@@ -97,6 +97,9 @@ export async function getLiveAuctionState(leagueId: string, auctionId: string) {
         owner: {
           select: { id: true, name: true, email: true },
         },
+        captain: {
+          select: { id: true, name: true, role: true, imageUrl: true },
+        },
         members: {
           select: { userId: true },
         },
@@ -117,7 +120,7 @@ export async function getLiveAuctionState(leagueId: string, auctionId: string) {
     auction,
     teams: teams.map((t) => ({
       ...t,
-      squadSize: t._count.acquiredPlayers,
+      squadSize: t._count.acquiredPlayers + (t.captainId ? 1 : 0),
       spentPurse: t.initialPurse - t.remainingPurse,
     })),
   });
@@ -533,7 +536,7 @@ async function resolveAndLockBiddingTeam(
         t.name,
         t.short_name AS "shortName",
         t.remaining_purse AS "remainingPurse",
-        (SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) AS "squadSize"
+        ((SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) + CASE WHEN t.captain_id IS NOT NULL THEN 1 ELSE 0 END) AS "squadSize"
       FROM teams t
       WHERE t.id = ${requestedTeamId}::uuid AND t.league_id = ${leagueId}::uuid
       FOR UPDATE OF t
@@ -552,7 +555,7 @@ async function resolveAndLockBiddingTeam(
       t.name,
       t.short_name AS "shortName",
       t.remaining_purse AS "remainingPurse",
-      (SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) AS "squadSize"
+      ((SELECT COUNT(*)::int FROM players p WHERE p.sold_to_team_id = t.id) + CASE WHEN t.captain_id IS NOT NULL THEN 1 ELSE 0 END) AS "squadSize"
     FROM teams t
     WHERE t.league_id = ${leagueId}::uuid
       AND (
@@ -1023,9 +1026,10 @@ export async function finalizeCurrentLot(
         }
 
         if (auction.maxSquadSize !== null) {
-          const currentSquadSize = await tx.player.count({
-            where: { soldToTeamId: team.id },
-          });
+          const currentSquadSize =
+            (await tx.player.count({
+              where: { soldToTeamId: team.id },
+            })) + (team.captainId ? 1 : 0);
           if (currentSquadSize >= auction.maxSquadSize) {
             throw new AppError(
               "Winning team has reached maximum squad size",
@@ -1230,6 +1234,7 @@ export async function reauctionUnsoldPlayers(
         where: {
           leagueId,
           status: PlayerStatus.UNSOLD,
+          captainOfTeam: { is: null },
           ...(playerIds ? { id: { in: playerIds } } : {}),
           id: { notIn: Array.from(busyPlayerIds) },
         },
@@ -1410,9 +1415,10 @@ export async function overrideCurrentLotBid(params: {
       }
 
       if (auction.maxSquadSize !== null) {
-        const currentSquadSize = await tx.player.count({
-          where: { soldToTeamId: team.id },
-        });
+        const currentSquadSize =
+          (await tx.player.count({
+            where: { soldToTeamId: team.id },
+          })) + (team.captainId ? 1 : 0);
         if (currentSquadSize >= auction.maxSquadSize) {
           throw new AppError(
             "Selected team has reached the maximum squad size",

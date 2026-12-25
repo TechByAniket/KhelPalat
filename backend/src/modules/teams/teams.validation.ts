@@ -44,5 +44,10 @@ export const updateTeamSchema = z
     message: "At least one field must be provided for update",
   });
 
+export const assignCaptainSchema = z.object({
+  playerId: z.string().uuid("Invalid player ID").nullable(),
+});
+
 export type CreateTeamInput = z.infer<typeof createTeamSchema>;
 export type UpdateTeamInput = z.infer<typeof updateTeamSchema>;
+export type AssignCaptainInput = z.infer<typeof assignCaptainSchema>;

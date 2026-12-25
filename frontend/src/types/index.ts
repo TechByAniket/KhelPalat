@@ -52,11 +52,16 @@ export interface Team {
   shortName?: string | null;
   logoUrl?: string | null;
   ownerId?: string | null;
+  captainId?: string | null;
   initialPurse: number;
   remainingPurse: number;
   spentPurse?: number;
   squadSize?: number;
   owner?: Pick<User, "id" | "name" | "email"> | null;
+  captain?: Pick<
+    Player,
+    "id" | "name" | "category" | "role" | "basePrice" | "imageUrl" | "statistics" | "status"
+  > | null;
   members?: Array<{ userId: string }>;
   acquiredPlayers?: Player[];
   transactions?: TeamTransaction[];
@@ -73,6 +78,7 @@ export interface Player {
   soldPrice?: number | null;
   soldToTeamId?: string | null;
   soldToTeam?: Pick<Team, "id" | "name" | "shortName"> | null;
+  captainOfTeam?: Pick<Team, "id" | "name" | "shortName"> | null;
   statistics?: Record<string, string | number | boolean | null> | null;
   imageUrl?: string | null;
   status: PlayerStatus;

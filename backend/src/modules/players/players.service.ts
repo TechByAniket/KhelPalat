@@ -71,11 +71,18 @@ export async function listPlayers(leagueId: string, query: ListPlayersQuery) {
     ];
   }
 
-  const [players, groupedCounts] = await Promise.all([
+  const [players, groupedCounts, captainCount] = await Promise.all([
     prisma.player.findMany({
       where,
       include: {
         soldToTeam: {
+          select: {
+            id: true,
+            name: true,
+            shortName: true,
+          },
+        },
+        captainOfTeam: {
           select: {
             id: true,
             name: true,
@@ -87,8 +94,17 @@ export async function listPlayers(leagueId: string, query: ListPlayersQuery) {
     }),
     prisma.player.groupBy({
       by: ["status"],
-      where: { leagueId },
+      where: {
+        leagueId,
+        captainOfTeam: { is: null },
+      },
       _count: { _all: true },
+    }),
+    prisma.player.count({
+      where: {
+        leagueId,
+        captainOfTeam: { isNot: null },
+      },
     }),
   ]);
 
@@ -110,7 +126,9 @@ export async function listPlayers(leagueId: string, query: ListPlayersQuery) {
         statusCounts.AVAILABLE +
         statusCounts.IN_AUCTION +
         statusCounts.SOLD +
-        statusCounts.UNSOLD,
+        statusCounts.UNSOLD +
+        captainCount,
+      captains: captainCount,
       ...statusCounts,
     },
   };
@@ -121,6 +139,13 @@ export async function getPlayerById(leagueId: string, playerId: string) {
     where: { id: playerId, leagueId },
     include: {
       soldToTeam: {
+        select: {
+          id: true,
+          name: true,
+          shortName: true,
+        },
+      },
+      captainOfTeam: {
         select: {
           id: true,
           name: true,
@@ -209,11 +234,23 @@ export async function updatePlayer(
 export async function deletePlayer(leagueId: string, playerId: string) {
   const existing = await prisma.player.findFirst({
     where: { id: playerId, leagueId },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      captainOfTeam: { select: { id: true, name: true } },
+    },
   });
 
   if (!existing) {
     throw new AppError("Player not found in this league", 404, "PLAYER_NOT_FOUND");
+  }
+
+  if (existing.captainOfTeam) {
+    throw new AppError(
+      `Cannot delete a player assigned as captain of ${existing.captainOfTeam.name}`,
+      400,
+      "PLAYER_IS_CAPTAIN"
+    );
   }
 
   if (

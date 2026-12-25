@@ -5,6 +5,7 @@ import {
   type UploadImageInput,
 } from "../../utils/supabaseStorage";
 import {
+  assignTeamCaptain,
   createTeam,
   deleteTeam,
   getMyTeams,
@@ -12,7 +13,11 @@ import {
   listLeagueTeams,
   updateTeam,
 } from "./teams.service";
-import { CreateTeamInput, UpdateTeamInput } from "./teams.validation";
+import {
+  AssignCaptainInput,
+  CreateTeamInput,
+  UpdateTeamInput,
+} from "./teams.validation";
 
 export async function uploadTeamLogoHandler(
   req: Request,
@@ -117,6 +122,25 @@ export async function getTeamDetailsHandler(
     const leagueId = String(req.params.leagueId);
     const teamId = String(req.params.teamId);
     const team = await getTeamDetails(leagueId, teamId);
+    res.status(200).json({
+      success: true,
+      data: { team },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function assignTeamCaptainHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const leagueId = String(req.params.leagueId);
+    const teamId = String(req.params.teamId);
+    const body = req.body as AssignCaptainInput;
+    const team = await assignTeamCaptain(leagueId, teamId, body.playerId);
     res.status(200).json({
       success: true,
       data: { team },

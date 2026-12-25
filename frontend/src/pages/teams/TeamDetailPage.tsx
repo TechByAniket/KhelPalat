@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Receipt, Shield, Users } from "lucide-react";
+import { ArrowLeft, Crown, Receipt, Shield, Users } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
+import { AssignCaptainDialog } from "@/components/teams/AssignCaptainDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -17,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/Table";
+import { useAuth } from "@/context/AuthContext";
 import { useLeague } from "@/context/LeagueContext";
 import {
   formatCompactCurrency,
@@ -29,7 +31,14 @@ import type { Team } from "@/types";
 
 export function TeamDetailPage() {
   const { teamId = "" } = useParams<{ teamId: string }>();
-  const { activeLeagueId } = useLeague();
+  const { user } = useAuth();
+  const { activeLeague, activeLeagueId, leagues } = useLeague();
+  const [captainDialogOpen, setCaptainDialogOpen] = useState(false);
+
+  const isAdmin =
+    user?.role === "ADMIN" ||
+    activeLeague?.createdBy === user?.id ||
+    leagues.some((l) => l.createdBy === user?.id);
 
   const teamQuery = useQuery({
     queryKey: ["team-detail", activeLeagueId, teamId],
@@ -42,6 +51,9 @@ export function TeamDetailPage() {
 
   const roleBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
+    if (team?.captain) {
+      counts.set(team.captain.role, (counts.get(team.captain.role) ?? 0) + 1);
+    }
     for (const player of team?.acquiredPlayers ?? []) {
       counts.set(player.role, (counts.get(player.role) ?? 0) + 1);
     }
@@ -112,8 +124,54 @@ export function TeamDetailPage() {
                     </CardDescription>
                   </div>
                 </div>
-                <Badge variant="sold">{team.squadSize ?? 0} Players Acquired</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="sold">{team.squadSize ?? 0} Players in Squad</Badge>
+                  {isAdmin && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setCaptainDialogOpen(true)}
+                    >
+                      <Crown className="h-3.5 w-3.5 text-kp-amber" />
+                      {team.captain ? "Change Captain" : "Assign Captain"}
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
+
+              {team.captain && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kp-amber/30 bg-kp-amber-bg p-3.5">
+                  <div className="flex items-center gap-3">
+                    {team.captain.imageUrl ? (
+                      <img
+                        src={team.captain.imageUrl}
+                        alt={team.captain.name}
+                        className="h-11 w-11 shrink-0 rounded-full border border-kp-amber/40 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-kp-amber/40 bg-kp-surface-elevated text-xs font-bold text-kp-amber">
+                        {getInitials(team.captain.name)}
+                      </div>
+                    )}
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-kp-text">
+                          {team.captain.name}
+                        </span>
+                        <Badge variant="paused">
+                          <Crown className="h-3 w-3" />
+                          CAPTAIN
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-kp-text-secondary">
+                        {team.captain.role}
+                        {team.captain.category ? ` · ${team.captain.category}` : ""} ·
+                        Direct Pre-Auction Assignment (No purse deducted)
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-3 rounded-xl border border-kp-border bg-kp-surface-muted p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -188,16 +246,16 @@ export function TeamDetailPage() {
             </Card>
           </div>
 
-          {/* Acquired Players Table */}
+          {/* Squad Roster Table */}
           <div className="space-y-3">
             <h2 className="text-[16px] font-semibold tracking-tight text-kp-text">
-              Acquired Players
+              Team Squad Roster
             </h2>
-            {(team.acquiredPlayers?.length ?? 0) === 0 ? (
+            {!team.captain && (team.acquiredPlayers?.length ?? 0) === 0 ? (
               <EmptyState
                 icon={<Users className="h-5 w-5" />}
-                title="No players acquired yet"
-                description="Players won during live auctions will appear in this squad roster."
+                title="No players in squad yet"
+                description="Assign a team captain or win players during live auctions to build this squad roster."
               />
             ) : (
               <TableContainer>
@@ -208,10 +266,48 @@ export function TeamDetailPage() {
                       <TableHead>Role</TableHead>
                       <TableHead>Category</TableHead>
                       <TableHead align="right">Base Price</TableHead>
-                      <TableHead align="right">Sold Price</TableHead>
+                      <TableHead align="right">Acquisition</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
+                    {team.captain && (
+                      <TableRow key={`captain-${team.captain.id}`}>
+                        <TableCell>
+                          <div className="flex items-center gap-2.5">
+                            {team.captain.imageUrl ? (
+                              <img
+                                src={team.captain.imageUrl}
+                                alt={team.captain.name}
+                                className="h-8 w-8 shrink-0 rounded-full border border-kp-amber/40 object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-kp-amber/40 bg-kp-amber-bg text-[11px] font-bold text-kp-amber">
+                                {getInitials(team.captain.name)}
+                              </div>
+                            )}
+                            <span className="font-semibold text-kp-text">
+                              {team.captain.name}
+                            </span>
+                            <Badge variant="paused">
+                              <Crown className="h-3 w-3" />
+                              CAPTAIN
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-kp-text-secondary">
+                          {team.captain.role}
+                        </TableCell>
+                        <TableCell className="text-kp-text-muted">
+                          {team.captain.category || "—"}
+                        </TableCell>
+                        <TableCell numeric>
+                          {formatCompactCurrency(team.captain.basePrice)}
+                        </TableCell>
+                        <TableCell numeric className="font-medium text-kp-amber">
+                          Direct Captain
+                        </TableCell>
+                      </TableRow>
+                    )}
                     {team.acquiredPlayers?.map((player) => (
                       <TableRow key={player.id}>
                         <TableCell className="font-semibold">{player.name}</TableCell>
@@ -290,6 +386,14 @@ export function TeamDetailPage() {
             )}
           </div>
         </div>
+      )}
+      {activeLeagueId && team && (
+        <AssignCaptainDialog
+          leagueId={activeLeagueId}
+          team={team}
+          open={captainDialogOpen}
+          onClose={() => setCaptainDialogOpen(false)}
+        />
       )}
     </AppShell>
   );

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Gavel, Play, Shield, Users } from "lucide-react";
+import { ArrowRight, Crown, Gavel, Play, Shield, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/Badge";
@@ -72,6 +72,9 @@ export function TeamOwnerDashboardPage() {
 
   const roleCounts = useMemo(() => {
     const map = new Map<string, number>();
+    if (activeTeam?.captain) {
+      map.set(activeTeam.captain.role, (map.get(activeTeam.captain.role) ?? 0) + 1);
+    }
     for (const p of activeTeam?.acquiredPlayers ?? []) {
       map.set(p.role, (map.get(p.role) ?? 0) + 1);
     }
@@ -297,16 +300,19 @@ export function TeamOwnerDashboardPage() {
             </Card>
           </div>
 
-          {/* Acquired Roster */}
+          {/* Squad Roster */}
           <div className="space-y-3">
             <h2 className="text-[16px] font-semibold tracking-tight text-kp-text">
-              Acquired Players ({activeTeam.acquiredPlayers?.length ?? 0})
+              Squad Roster (
+              {(activeTeam.acquiredPlayers?.length ?? 0) +
+                (activeTeam.captain ? 1 : 0)}
+              )
             </h2>
-            {(activeTeam.acquiredPlayers?.length ?? 0) === 0 ? (
+            {!activeTeam.captain && (activeTeam.acquiredPlayers?.length ?? 0) === 0 ? (
               <EmptyState
                 icon={<Users className="h-5 w-5" />}
                 title="Squad is empty"
-                description="Players won during live auctions will appear here immediately."
+                description="Players won during live auctions or assigned as captain will appear here immediately."
               />
             ) : (
               <TableContainer>
@@ -321,6 +327,33 @@ export function TeamOwnerDashboardPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
+                    {activeTeam.captain && (
+                      <TableRow key={`captain-${activeTeam.captain.id}`}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-kp-text">
+                              {activeTeam.captain.name}
+                            </span>
+                            <Badge variant="paused">
+                              <Crown className="h-3 w-3" />
+                              CAPTAIN
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-kp-text-secondary">
+                          {activeTeam.captain.role}
+                        </TableCell>
+                        <TableCell className="text-kp-text-muted">
+                          {activeTeam.captain.category || "—"}
+                        </TableCell>
+                        <TableCell numeric>
+                          {formatCompactCurrency(activeTeam.captain.basePrice)}
+                        </TableCell>
+                        <TableCell numeric className="font-medium text-kp-amber">
+                          Direct Captain
+                        </TableCell>
+                      </TableRow>
+                    )}
                     {activeTeam.acquiredPlayers?.map((player) => (
                       <TableRow key={player.id}>
                         <TableCell className="font-semibold">{player.name}</TableCell>

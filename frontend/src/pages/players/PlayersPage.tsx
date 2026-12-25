@@ -145,7 +145,7 @@ export function PlayersPage() {
     queryFn: () =>
       api.get<{
         players: Player[];
-        summary: { total: number } & Record<PlayerStatus, number>;
+        summary: { total: number; captains?: number } & Record<PlayerStatus, number>;
       }>(`/leagues/${activeLeagueId}/players`),
     enabled: Boolean(activeLeagueId),
   });
@@ -473,11 +473,12 @@ export function PlayersPage() {
       ) : (
         <>
           {/* Summary Pills */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
             {(
               [
                 { label: "Total", value: summary?.total ?? players.length },
                 { label: "Available", value: summary?.AVAILABLE ?? 0 },
+                { label: "Captains", value: summary?.captains ?? 0 },
                 { label: "In Auction", value: summary?.IN_AUCTION ?? 0 },
                 { label: "Sold", value: summary?.SOLD ?? 0 },
                 { label: "Unsold", value: summary?.UNSOLD ?? 0 },
@@ -617,6 +618,11 @@ export function PlayersPage() {
                             >
                               {player.name}
                             </button>
+                            {player.captainOfTeam && (
+                              <p className="text-[11px] text-kp-amber">
+                                Captain · {player.captainOfTeam.name} (Excluded from auction)
+                              </p>
+                            )}
                             {player.soldToTeam && (
                               <p className="text-[11px] text-kp-emerald">
                                 Sold to {player.soldToTeam.name} (
@@ -645,9 +651,13 @@ export function PlayersPage() {
                         {formatCompactCurrency(player.basePrice)}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={statusBadgeVariant(player.status)}>
-                          {player.status}
-                        </Badge>
+                        {player.captainOfTeam ? (
+                          <Badge variant="paused">CAPTAIN</Badge>
+                        ) : (
+                          <Badge variant={statusBadgeVariant(player.status)}>
+                            {player.status}
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell numeric>
                         <div className="inline-flex items-center gap-1">

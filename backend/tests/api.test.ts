@@ -261,4 +261,212 @@ describe("KhelPalat Core API Integration Tests (Step 22)", () => {
     expect(reorderRes.body.data.lots[0].id).toBe(lots[1].id);
     expect(reorderRes.body.data.lots[0].lotNumber).toBe(1);
   });
+
+  it("supports direct pre-auction team captain assignment without purse deduction and excludes captains from auctions", async () => {
+    const admin = await registerTestUser(app, {
+      name: "Captain Admin",
+      email: "capadmin@khelpalat.test",
+      role: UserRole.ADMIN,
+    });
+    const owner = await registerTestUser(app, {
+      name: "Captain Owner",
+      email: "capowner@khelpalat.test",
+      role: UserRole.TEAM_OWNER,
+    });
+
+    const league1Res = await request(app)
+      .post("/api/leagues")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Captain League 1", season: "2026" })
+      .expect(201);
+    const league1Id = league1Res.body.data.league.id as string;
+
+    const league2Res = await request(app)
+      .post("/api/leagues")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Captain League 2", season: "2026" })
+      .expect(201);
+    const league2Id = league2Res.body.data.league.id as string;
+
+    const teamARes = await request(app)
+      .post(`/api/leagues/${league1Id}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Alpha Titans",
+        shortName: "AT",
+        ownerId: owner.user.id,
+        initialPurse: 1000000,
+      })
+      .expect(201);
+    const teamAId = teamARes.body.data.team.id as string;
+
+    const teamBRes = await request(app)
+      .post(`/api/leagues/${league1Id}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Beta Royals",
+        shortName: "BR",
+        initialPurse: 1000000,
+      })
+      .expect(201);
+    const teamBId = teamBRes.body.data.team.id as string;
+
+    const league2TeamRes = await request(app)
+      .post(`/api/leagues/${league2Id}/teams`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Gamma Warriors",
+        shortName: "GW",
+        initialPurse: 1000000,
+      })
+      .expect(201);
+    const league2TeamId = league2TeamRes.body.data.team.id as string;
+
+    const l1PlayersRes = await request(app)
+      .post(`/api/leagues/${league1Id}/players/bulk`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        players: [
+          { name: "MS Dhoni", role: "Wicket-Keeper", basePrice: 200000 },
+          { name: "Virat Kohli", role: "Batsman", basePrice: 200000 },
+          { name: "Hardik Pandya", role: "All-Rounder", basePrice: 150000 },
+        ],
+      })
+      .expect(201);
+    expect(l1PlayersRes.body.data.count).toBe(3);
+
+    const l1ListRes = await request(app)
+      .get(`/api/leagues/${league1Id}/players`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(200);
+    const l1Players = l1ListRes.body.data.players as Array<{ id: string; name: string }>;
+    const dhoni = l1Players.find((p) => p.name === "MS Dhoni")!;
+    const virat = l1Players.find((p) => p.name === "Virat Kohli")!;
+    const hardik = l1Players.find((p) => p.name === "Hardik Pandya")!;
+
+    const l2PlayerRes = await request(app)
+      .post(`/api/leagues/${league2Id}/players`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Sanju Samson", role: "Wicket-Keeper", basePrice: 150000 })
+      .expect(201);
+    const sanjuId = l2PlayerRes.body.data.player.id as string;
+
+    // 1. Assign MS Dhoni as Team A captain (no purse deducted, squadSize = 1)
+    const assignARes = await request(app)
+      .put(`/api/leagues/${league1Id}/teams/${teamAId}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: dhoni.id })
+      .expect(200);
+    expect(assignARes.body.data.team.captainId).toBe(dhoni.id);
+    expect(assignARes.body.data.team.captain.name).toBe("MS Dhoni");
+    expect(assignARes.body.data.team.remainingPurse).toBe(1000000);
+    expect(assignARes.body.data.team.squadSize).toBe(1);
+
+    // 2. Verify captain in team details and /my-teams, and zero extra transactions
+    const teamADetailRes = await request(app)
+      .get(`/api/leagues/${league1Id}/teams/${teamAId}`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .expect(200);
+    expect(teamADetailRes.body.data.team.captain.id).toBe(dhoni.id);
+    expect(teamADetailRes.body.data.team.transactions).toHaveLength(1);
+    expect(teamADetailRes.body.data.team.remainingPurse).toBe(1000000);
+
+    const myTeamsRes = await request(app)
+      .get("/api/teams/my-teams")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .expect(200);
+    expect(myTeamsRes.body.data.teams[0].captain.id).toBe(dhoni.id);
+    expect(myTeamsRes.body.data.teams[0].squadSize).toBe(1);
+
+    // 3. Cannot assign the same player to Team B in the same league
+    await request(app)
+      .put(`/api/leagues/${league1Id}/teams/${teamBId}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: dhoni.id })
+      .expect(409);
+
+    // 4. Cannot assign a captain from another league
+    await request(app)
+      .put(`/api/leagues/${league1Id}/teams/${teamBId}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: sanjuId })
+      .expect(404);
+
+    // Independent captain in League 2 succeeds
+    const assignL2Res = await request(app)
+      .put(`/api/leagues/${league2Id}/teams/${league2TeamId}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: sanjuId })
+      .expect(200);
+    expect(assignL2Res.body.data.team.captainId).toBe(sanjuId);
+
+    // 5. Captain is excluded from player summary counts and auction lot creation
+    const summaryCheckRes = await request(app)
+      .get(`/api/leagues/${league1Id}/players`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(200);
+    expect(summaryCheckRes.body.data.summary.captains).toBe(1);
+    expect(summaryCheckRes.body.data.summary.AVAILABLE).toBe(2);
+
+    const auctionRes = await request(app)
+      .post(`/api/leagues/${league1Id}/auctions`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Captain Exclusion Auction",
+        biddingMode: BiddingMode.AUCTIONEER,
+        bidIncrement: 10000,
+        timerSeconds: 30,
+        extensionSeconds: 10,
+        maxSquadSize: 15,
+      })
+      .expect(201);
+    const auctionId = auctionRes.body.data.auction.id as string;
+
+    // Manual add of captain is rejected
+    await request(app)
+      .post(`/api/leagues/${league1Id}/auctions/${auctionId}/lots`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerIds: [dhoni.id] })
+      .expect(400);
+
+    // addAllAvailable only adds Virat Kohli & Hardik Pandya (excludes MS Dhoni)
+    const addAvailableRes = await request(app)
+      .post(`/api/leagues/${league1Id}/auctions/${auctionId}/lots`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ addAllAvailable: true })
+      .expect(201);
+    const addedPlayerIds = (
+      addAvailableRes.body.data.lots as Array<{ playerId: string }>
+    ).map((l) => l.playerId);
+    expect(addedPlayerIds).toHaveLength(2);
+    expect(addedPlayerIds).not.toContain(dhoni.id);
+    expect(addedPlayerIds).toContain(virat.id);
+    expect(addedPlayerIds).toContain(hardik.id);
+
+    // 6. Replace Team A captain (Hardik replaces Dhoni) -> also cleans any PENDING lot for Hardik
+    const replaceRes = await request(app)
+      .put(`/api/leagues/${league1Id}/teams/${teamAId}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: hardik.id })
+      .expect(200);
+    expect(replaceRes.body.data.team.captainId).toBe(hardik.id);
+
+    const auctionAfterReplaceRes = await request(app)
+      .get(`/api/leagues/${league1Id}/auctions/${auctionId}`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .expect(200);
+    const remainingLots = auctionAfterReplaceRes.body.data.auction.lots as Array<{
+      playerId: string;
+    }>;
+    expect(remainingLots.map((l) => l.playerId)).toEqual([virat.id]);
+
+    // Clear Team A captain
+    const clearRes = await request(app)
+      .put(`/api/leagues/${league1Id}/teams/${teamAId}/captain`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ playerId: null })
+      .expect(200);
+    expect(clearRes.body.data.team.captainId).toBeNull();
+    expect(clearRes.body.data.team.squadSize).toBe(0);
+  });
 });

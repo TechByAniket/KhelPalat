@@ -105,6 +105,7 @@ export function AuctionConfigPage() {
       (playersQuery.data?.players ?? []).filter(
         (p) =>
           (p.status === "AVAILABLE" || p.status === "UNSOLD") &&
+          !p.captainOfTeam &&
           !queuedPlayerIds.has(p.id)
       ),
     [playersQuery.data, queuedPlayerIds]
@@ -113,7 +114,10 @@ export function AuctionConfigPage() {
   const unsoldCount = useMemo(
     () =>
       (playersQuery.data?.players ?? []).filter(
-        (p) => p.status === "UNSOLD" && !queuedPlayerIds.has(p.id)
+        (p) =>
+          p.status === "UNSOLD" &&
+          !p.captainOfTeam &&
+          !queuedPlayerIds.has(p.id)
       ).length,
     [playersQuery.data, queuedPlayerIds]
   );

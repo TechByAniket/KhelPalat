@@ -6,6 +6,7 @@ import { validateBody, validateParams } from "../../middleware/validate.middlewa
 import { leagueIdParamSchema } from "../leagues/leagues.validation";
 import { uploadImageSchema } from "../../utils/supabaseStorage";
 import {
+  assignTeamCaptainHandler,
   createTeamHandler,
   deleteTeamHandler,
   getMyTeamsHandler,
@@ -15,6 +16,7 @@ import {
   uploadTeamLogoHandler,
 } from "./teams.controller";
 import {
+  assignCaptainSchema,
   createTeamSchema,
   leagueTeamParamsSchema,
   updateTeamSchema,
@@ -70,6 +72,14 @@ teamsRouter.patch(
   requireLeagueRole([LeagueRole.ADMIN]),
   validateBody(updateTeamSchema),
   updateTeamHandler
+);
+
+teamsRouter.put(
+  "/:teamId/captain",
+  validateParams(leagueTeamParamsSchema),
+  requireLeagueRole([LeagueRole.ADMIN]),
+  validateBody(assignCaptainSchema),
+  assignTeamCaptainHandler
 );
 
 teamsRouter.delete(

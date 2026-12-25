@@ -1,4 +1,10 @@
-import { LeagueRole, Prisma, TransactionType } from "@prisma/client";
+import {
+  LeagueRole,
+  LotStatus,
+  PlayerStatus,
+  Prisma,
+  TransactionType,
+} from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { AppError } from "../../utils/errors";
 import { serializeJson } from "../../utils/serialize";
@@ -10,6 +16,18 @@ const teamBaseInclude = {
       id: true,
       name: true,
       email: true,
+    },
+  },
+  captain: {
+    select: {
+      id: true,
+      name: true,
+      category: true,
+      role: true,
+      basePrice: true,
+      imageUrl: true,
+      statistics: true,
+      status: true,
     },
   },
   _count: {
@@ -275,7 +293,7 @@ export async function listLeagueTeams(leagueId: string) {
   return serializeJson(
     teams.map((team) => ({
       ...team,
-      squadSize: team._count.acquiredPlayers,
+      squadSize: team._count.acquiredPlayers + (team.captainId ? 1 : 0),
       spentPurse: team.initialPurse - team.remainingPurse,
     }))
   );
@@ -300,6 +318,18 @@ export async function getTeamDetails(leagueId: string, teamId: string) {
           email: true,
         },
       },
+      captain: {
+        select: {
+          id: true,
+          name: true,
+          category: true,
+          role: true,
+          basePrice: true,
+          imageUrl: true,
+          statistics: true,
+          status: true,
+        },
+      },
       members: {
         include: {
           user: {
@@ -319,6 +349,7 @@ export async function getTeamDetails(leagueId: string, teamId: string) {
           role: true,
           basePrice: true,
           soldPrice: true,
+          imageUrl: true,
           statistics: true,
           status: true,
         },
@@ -342,9 +373,97 @@ export async function getTeamDetails(leagueId: string, teamId: string) {
 
   return serializeJson({
     ...team,
-    squadSize: team._count.acquiredPlayers,
+    squadSize: team._count.acquiredPlayers + (team.captainId ? 1 : 0),
     spentPurse: team.initialPurse - team.remainingPurse,
   });
+}
+
+export async function assignTeamCaptain(
+  leagueId: string,
+  teamId: string,
+  playerId: string | null
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT id FROM teams WHERE id = ${teamId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+    `;
+
+    const team = await tx.team.findFirst({
+      where: { id: teamId, leagueId },
+      select: { id: true, captainId: true },
+    });
+
+    if (!team) {
+      throw new AppError("Team not found in this league", 404, "TEAM_NOT_FOUND");
+    }
+
+    if (playerId === null) {
+      await tx.team.update({
+        where: { id: team.id },
+        data: { captainId: null },
+      });
+      return;
+    }
+
+    await tx.$queryRaw`
+      SELECT id FROM players WHERE id = ${playerId}::uuid AND league_id = ${leagueId}::uuid FOR UPDATE
+    `;
+
+    const player = await tx.player.findFirst({
+      where: { id: playerId, leagueId },
+      include: {
+        captainOfTeam: { select: { id: true, name: true } },
+      },
+    });
+
+    if (!player) {
+      throw new AppError(
+        "Player not found in this league",
+        404,
+        "PLAYER_NOT_FOUND"
+      );
+    }
+
+    if (player.status === PlayerStatus.SOLD) {
+      throw new AppError(
+        `${player.name} was already sold in an auction and cannot be assigned as captain`,
+        400,
+        "PLAYER_ALREADY_SOLD"
+      );
+    }
+
+    if (player.status === PlayerStatus.IN_AUCTION) {
+      throw new AppError(
+        `${player.name} is currently active in an auction lot`,
+        400,
+        "PLAYER_IN_AUCTION"
+      );
+    }
+
+    if (player.captainOfTeam && player.captainOfTeam.id !== team.id) {
+      throw new AppError(
+        `${player.name} is already assigned as captain of ${player.captainOfTeam.name}`,
+        409,
+        "PLAYER_ALREADY_CAPTAIN"
+      );
+    }
+
+    // Ensure assigned captain is removed from any pending DRAFT/upcoming auction queues in this league
+    await tx.auctionLot.deleteMany({
+      where: {
+        playerId: player.id,
+        status: LotStatus.PENDING,
+        auction: { leagueId },
+      },
+    });
+
+    await tx.team.update({
+      where: { id: team.id },
+      data: { captainId: player.id },
+    });
+  });
+
+  return getTeamDetails(leagueId, teamId);
 }
 
 export async function getMyTeams(userId: string) {
@@ -364,6 +483,18 @@ export async function getMyTeams(userId: string) {
           status: true,
         },
       },
+      captain: {
+        select: {
+          id: true,
+          name: true,
+          category: true,
+          role: true,
+          basePrice: true,
+          imageUrl: true,
+          statistics: true,
+          status: true,
+        },
+      },
       acquiredPlayers: {
         select: {
           id: true,
@@ -372,6 +503,7 @@ export async function getMyTeams(userId: string) {
           category: true,
           basePrice: true,
           soldPrice: true,
+          imageUrl: true,
         },
         orderBy: { name: "asc" },
       },
@@ -388,7 +520,7 @@ export async function getMyTeams(userId: string) {
   return serializeJson(
     teams.map((team) => ({
       ...team,
-      squadSize: team._count.acquiredPlayers,
+      squadSize: team._count.acquiredPlayers + (team.captainId ? 1 : 0),
       spentPurse: team.initialPurse - team.remainingPurse,
     }))
   );
