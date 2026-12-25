@@ -16,6 +16,10 @@ interface TeamSquadRevealModalProps {
   team: Team | null;
   open: boolean;
   onClose: () => void;
+  introDurationMs?: number;
+  playerStepMs?: number;
+  firstPlayerOffsetMs?: number;
+  confettiGraceMs?: number;
 }
 
 interface ConfettiParticle {
@@ -295,6 +299,10 @@ export function TeamSquadRevealModal({
   team,
   open,
   onClose,
+  introDurationMs = 2400,
+  playerStepMs = 2300,
+  firstPlayerOffsetMs = 400,
+  confettiGraceMs = 2200,
 }: TeamSquadRevealModalProps) {
   const [introFinished, setIntroFinished] = useState(false);
   const [revealedCount, setRevealedCount] = useState(0);
@@ -386,10 +394,6 @@ export function TeamSquadRevealModal({
       };
     }
 
-    const introDurationMs = 1450;
-    const playerStepMs = 680;
-    const firstPlayerOffsetMs = 150;
-
     const introTimer = window.setTimeout(() => {
       setIntroFinished(true);
     }, introDurationMs);
@@ -408,8 +412,8 @@ export function TeamSquadRevealModal({
         ? introDurationMs +
           firstPlayerOffsetMs +
           (squadPlayers.length - 1) * playerStepMs +
-          1400
-        : introDurationMs + 1600;
+          confettiGraceMs
+        : introDurationMs + confettiGraceMs;
 
     const stopConfettiTimer = window.setTimeout(() => {
       setConfettiActive(false);
@@ -419,7 +423,16 @@ export function TeamSquadRevealModal({
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [open, team, squadPlayers, reducedMotion]);
+  }, [
+    open,
+    team,
+    squadPlayers,
+    reducedMotion,
+    introDurationMs,
+    playerStepMs,
+    firstPlayerOffsetMs,
+    confettiGraceMs,
+  ]);
 
   // Smoothly auto-scroll to keep the newest revealed player centered/in view for large squads
   useEffect(() => {
@@ -476,7 +489,7 @@ export function TeamSquadRevealModal({
         @keyframes kpPlayerCardEnter {
           0% {
             opacity: 0;
-            transform: translateY(22px) scale(0.92);
+            transform: translateY(28px) scale(0.9);
           }
           100% {
             opacity: 1;
@@ -512,14 +525,14 @@ export function TeamSquadRevealModal({
 
       {/* Main Presentation Stage above confetti (z-20) */}
       <div
-        className={`relative z-20 flex h-full w-full flex-col items-center px-4 py-8 sm:px-8 ${
-          introFinished ? "justify-center gap-8 sm:gap-10" : "justify-center"
+        className={`relative z-20 flex h-full w-full flex-col items-center px-4 py-6 sm:px-8 ${
+          introFinished ? "justify-center gap-6 sm:gap-8" : "justify-center"
         }`}
       >
         {/* Team Brand Lockup: Large, unobstructed, unboxed */}
         <div
-          className={`flex flex-col items-center text-center transition-all duration-700 ease-out ${
-            introFinished ? "scale-95 sm:scale-95" : "scale-100"
+          className={`flex shrink-0 flex-col items-center text-center transition-all duration-700 ease-out ${
+            introFinished ? "scale-95" : "scale-100"
           }`}
         >
           {team.logoUrl ? (
@@ -531,13 +544,13 @@ export function TeamSquadRevealModal({
                   ? undefined
                   : {
                       animation:
-                        "kpTeamLogoReveal 680ms cubic-bezier(0.22, 1, 0.36, 1) both",
+                        "kpTeamLogoReveal 760ms cubic-bezier(0.22, 1, 0.36, 1) both",
                     }
               }
               className={`w-auto object-contain transition-all duration-700 ease-out ${
                 introFinished
-                  ? "h-28 max-w-[16rem] sm:h-36 sm:max-w-[20rem]"
-                  : "h-40 max-w-[22rem] sm:h-52 sm:max-w-[28rem]"
+                  ? "h-20 max-w-[13rem] sm:h-24 sm:max-w-[16rem]"
+                  : "h-44 max-w-[24rem] sm:h-56 sm:max-w-[30rem]"
               }`}
             />
           ) : (
@@ -547,10 +560,12 @@ export function TeamSquadRevealModal({
                   ? undefined
                   : {
                       animation:
-                        "kpTeamLogoReveal 680ms cubic-bezier(0.22, 1, 0.36, 1) both",
+                        "kpTeamLogoReveal 760ms cubic-bezier(0.22, 1, 0.36, 1) both",
                     }
               }
-              className="text-6xl font-extrabold tracking-tight text-kp-text sm:text-7xl"
+              className={`font-extrabold tracking-tight text-kp-text transition-all duration-700 ${
+                introFinished ? "text-4xl sm:text-5xl" : "text-6xl sm:text-7xl"
+              }`}
             >
               {team.shortName || getInitials(team.name)}
             </div>
@@ -562,19 +577,19 @@ export function TeamSquadRevealModal({
                 ? undefined
                 : {
                     animation:
-                      "kpTeamNameReveal 540ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both",
+                      "kpTeamNameReveal 600ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both",
                   }
             }
-            className="mt-4"
+            className={introFinished ? "mt-2.5" : "mt-4"}
           >
             <h2
               className={`font-bold tracking-tight text-kp-text transition-all duration-700 ${
-                introFinished ? "text-2xl sm:text-4xl" : "text-3xl sm:text-5xl"
+                introFinished ? "text-xl sm:text-3xl" : "text-3xl sm:text-5xl"
               }`}
             >
               {team.name}
             </h2>
-            <p className="mt-1.5 text-[11px] font-semibold uppercase tracking-[0.22em] text-kp-text-secondary sm:text-xs">
+            <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-kp-text-secondary sm:text-xs">
               {squadPlayers.length > 0
                 ? `Official Squad · ${squadPlayers.length} ${
                     squadPlayers.length === 1 ? "Player" : "Players"
@@ -586,7 +601,7 @@ export function TeamSquadRevealModal({
 
         {/* Sequential Horizontal Player Reveal */}
         {introFinished && (
-          <div className="w-full max-w-[94vw]">
+          <div className="w-full max-w-[96vw]">
             {squadPlayers.length === 0 ? (
               <div
                 style={
@@ -594,7 +609,7 @@ export function TeamSquadRevealModal({
                     ? undefined
                     : {
                         animation:
-                          "kpPlayerCardEnter 480ms cubic-bezier(0.22, 1, 0.36, 1) both",
+                          "kpPlayerCardEnter 600ms cubic-bezier(0.22, 1, 0.36, 1) both",
                       }
                 }
                 className="mx-auto max-w-md rounded-2xl border border-kp-border-strong bg-kp-surface/85 px-6 py-8 text-center backdrop-blur-md"
@@ -609,9 +624,9 @@ export function TeamSquadRevealModal({
             ) : (
               <div
                 ref={squadScrollRef}
-                className="flex w-full items-start gap-5 overflow-x-auto px-4 pb-4 pt-2 sm:gap-7"
+                className="flex w-full items-start overflow-x-auto px-6 pb-4 pt-2"
               >
-                <div className="mx-auto flex items-start gap-5 sm:gap-7">
+                <div className="mx-auto flex flex-nowrap items-start gap-6 sm:gap-8 lg:gap-10">
                   {squadPlayers.slice(0, revealedCount).map((player) => (
                     <div
                       key={player.id}
@@ -621,13 +636,13 @@ export function TeamSquadRevealModal({
                           ? undefined
                           : {
                               animation:
-                                "kpPlayerCardEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) both",
+                                "kpPlayerCardEnter 780ms cubic-bezier(0.22, 1, 0.36, 1) both",
                             }
                       }
-                      className="flex w-40 shrink-0 flex-col items-center text-center sm:w-44 md:w-48"
+                      className="flex w-52 shrink-0 flex-col items-center text-center sm:w-56 md:w-64 lg:w-72"
                     >
-                      {/* Portrait Container */}
-                      <div className="relative h-48 w-36 overflow-hidden rounded-2xl border border-kp-border-strong bg-kp-surface-elevated shadow-[0_18px_40px_-14px_rgba(0,0,0,0.9)] sm:h-56 sm:w-44 md:h-60 md:w-48">
+                      {/* Dominant Portrait Container */}
+                      <div className="relative h-64 w-48 overflow-hidden rounded-2xl border border-kp-border-strong bg-kp-surface-elevated shadow-[0_24px_56px_-16px_rgba(0,0,0,0.92)] sm:h-72 sm:w-56 md:h-80 md:w-64 lg:h-[min(24rem,48vh)] lg:w-72">
                         {player.imageUrl ? (
                           <img
                             src={player.imageUrl}
@@ -635,29 +650,29 @@ export function TeamSquadRevealModal({
                             className="h-full w-full object-cover object-top"
                           />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-kp-surface-elevated to-kp-surface text-3xl font-bold text-kp-text-secondary">
+                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-kp-surface-elevated to-kp-surface text-5xl font-bold text-kp-text-secondary">
                             {getInitials(player.name)}
                           </div>
                         )}
                         <div
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 to-transparent"
+                          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent"
                         />
                         {player.isCaptain && (
-                          <div className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-black/75 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-kp-amber backdrop-blur-sm">
-                            <Crown className="h-3 w-3" />
+                          <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-black/80 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-kp-amber backdrop-blur-sm">
+                            <Crown className="h-3.5 w-3.5" />
                             Captain
                           </div>
                         )}
                       </div>
 
                       {/* Player Name Directly Below Portrait */}
-                      <h3 className="mt-3 w-full truncate text-sm font-bold tracking-tight text-kp-text sm:text-base">
+                      <h3 className="mt-3.5 w-full truncate text-base font-bold tracking-tight text-kp-text sm:text-lg lg:text-xl">
                         {player.name}
                       </h3>
 
                       {/* Capsule Role Badge Directly Below Name */}
-                      <div className="mt-2 inline-flex items-center rounded-full border border-kp-border-hover bg-kp-surface-elevated px-4 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-kp-text shadow-[0_6px_18px_-6px_rgba(0,0,0,0.85)]">
+                      <div className="mt-2 inline-flex items-center rounded-full border border-kp-border-hover bg-kp-surface-elevated px-4 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-kp-text shadow-[0_8px_20px_-6px_rgba(0,0,0,0.88)]">
                         {player.role}
                       </div>
                     </div>
