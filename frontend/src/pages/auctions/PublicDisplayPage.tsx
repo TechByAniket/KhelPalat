@@ -444,7 +444,7 @@ export function PublicDisplayPage() {
         ) : (
           <section
             aria-label="Live player auction stage"
-            className="mx-auto w-full max-w-5xl shrink-0 rounded-3xl border border-kp-border-strong bg-kp-surface/90 px-6 py-5 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.06)] sm:px-10 sm:py-6 lg:px-14 lg:py-8"
+            className="mx-auto w-full max-w-5xl shrink-0 rounded-3xl border-0 bg-kp-surface/90 px-6 py-5 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.92)] sm:px-10 sm:py-6 lg:px-14 lg:py-8"
           >
             <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-2 lg:gap-14">
               {/* LEFT SIDE – Player Portrait + Attached Role Capsule + Name */}
