@@ -275,8 +275,22 @@ export function PublicDisplayPage() {
       {/* Subtle Obsidian Radial Spotlight */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_54%,rgba(16,185,129,0.065)_0%,rgba(255,255,255,0.015)_38%,transparent_72%)]"
+        className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(circle_at_50%_54%,rgba(16,185,129,0.065)_0%,rgba(255,255,255,0.015)_38%,transparent_72%)]"
       />
+
+      {/* Centered Oversized League Logo Watermark (z-0, behind all foreground layers) */}
+      {activeLeague?.logoUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 flex select-none items-center justify-center overflow-hidden"
+        >
+          <img
+            src={activeLeague.logoUrl}
+            alt=""
+            className="h-[60vh] w-[60vw] max-h-[62vmin] max-w-[62vw] object-contain opacity-[0.065] grayscale contrast-125 brightness-90"
+          />
+        </div>
+      )}
 
       {/* Minimal Floating Broadcast Status (top-right corner, no navbar) */}
       <div className="fixed right-5 top-4 z-30 flex items-center gap-2.5 sm:right-8 sm:top-6">
